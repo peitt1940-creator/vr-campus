@@ -3,14 +3,14 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>VR 校園溫度計</title>
+<title>VR 好好說話練習場</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@500;700&display=swap" rel="stylesheet">
 <style>
   html,body{margin:0;height:100%;overflow:hidden;background:#1d2b2a;font-family:"Noto Sans TC","PingFang TC","Microsoft JhengHei",sans-serif}
   canvas{display:block}
-  #overlay{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;background:rgba(20,32,31,.86);z-index:10;padding:20px;box-sizing:border-box}
+  #overlay{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;background:rgba(20,32,31,.86);z-index:10;padding:20px;box-sizing:border-box;overflow:auto}
   #card{background:#FFF8EC;color:#3A3226;border-radius:22px;max-width:560px;width:100%;padding:30px 32px;box-shadow:0 10px 40px rgba(0,0,0,.35);border:6px solid #2A9D8F}
   #card h1{margin:0 0 6px;font-size:30px}
   #card .sub{margin:0 0 18px;color:#6b5f52;font-size:16px}
@@ -22,7 +22,6 @@
   #deskBtn{background:#E8F4F1;color:#2A9D8F;border:3px solid #2A9D8F}
   #msg{font-size:14px;color:#b5523b;margin-top:10px;min-height:1em}
   #hint{position:fixed;left:12px;bottom:10px;color:#fff;font-size:13px;background:rgba(0,0,0,.45);padding:6px 10px;border-radius:8px;display:none;z-index:5}
-  #cross{position:fixed;left:50%;top:50%;width:10px;height:10px;margin:-5px 0 0 -5px;border-radius:50%;border:2px solid #fff;display:none;z-index:5;pointer-events:none}
 </style>
 <script type="importmap">
 {"imports":{
@@ -33,106 +32,283 @@
 </head>
 <body>
 <div id="overlay"><div id="card">
-  <h1>VR 校園溫度計</h1>
-  <p class="sub">今天你會經過教室、走廊、操場、圖書室，每個地方都會遇到一件事。</p>
+  <h1>VR 好好說話練習場</h1>
+  <p class="sub">今天在教室、走廊、操場、安親班，會遇到 6 件讓人生氣的事。</p>
   <button id="vrBtn" class="btn" disabled>載入中…</button>
   <button id="deskBtn" class="btn">用電腦試玩</button>
   <div id="msg"></div>
   <h2>Quest 手把操作</h2>
   <ul>
-    <li>指著地板按扳機：瞬間移動</li>
-    <li>右或左搖桿往左右推：轉向</li>
-    <li>按握把（或扳機）：抓起東西，放開就放下</li>
     <li>指著按鈕按扳機：選擇</li>
+    <li>指著地板按扳機：瞬間移動</li>
+    <li>搖桿往左右推：轉向</li>
   </ul>
   <h2>電腦操作</h2>
   <ul>
-    <li>按住滑鼠拖曳：轉頭看</li>
-    <li>W A S D 或方向鍵：走路</li>
-    <li>點地板：瞬間移動；點東西：拿起，再點一次放下</li>
+    <li>點按鈕：選擇</li>
+    <li>按住滑鼠拖曳：轉頭看；W A S D：走路</li>
   </ul>
 </div></div>
-<div id="hint">拖曳轉頭｜WASD 走路｜點擊互動</div>
-<div id="cross"></div>
+<div id="hint">拖曳轉頭｜WASD 走路｜點擊選擇</div>
 
 <script type="module">
 import * as THREE from 'three';
 import { XRControllerModelFactory } from 'three/addons/webxr/XRControllerModelFactory.js';
 
-/* ======================== 情境文字 ======================== */
-const SC = {
-  classroom:{
-    name:'教室', color:'#E76F51',
-    intro:{tag:'教室', title:'自然課分組',
-      body:'自然課要做「電池與燈泡」實驗，老師說四人一組，自己找組員。你、阿哲、品妍已經是一組了，還差一個人。\n\n轉學來兩週的小恩坐在最後面，一直低頭整理鉛筆盒。'},
-    task:'先到講桌拿藍色的實驗器材盒，放到你們組的桌上（桌上有發光的圈）。',
-    dialog:{speaker:'阿哲', body:'阿哲：「還差一個，我們找宇辰啦！他上次實驗第一名耶！」\n\n品妍看了你一眼，在等你說話。'},
-    options:[
-      {short:'直接問小恩', label:'A　走過去問小恩：「要不要跟我們同一組？」', d:1,
-       result:'小恩愣了一下，點點頭，把椅子搬過來。\n\n阿哲嘴巴嘟起來，整節課很少跟你講話。不過實驗紀錄表是小恩寫的，字很工整，數據一格都沒漏。'},
-      {short:'先跟阿哲商量', label:'B　先問阿哲：「宇辰那組好像滿了，問小恩好不好？」', d:2,
-       result:'阿哲轉頭看了宇辰那組，聳聳肩：「好啦，那你去問。」\n\n小恩加入後一直很安靜，但燈泡不亮的時候，是他第一個發現電線沒接好。'},
-      {short:'照阿哲說的找宇辰', label:'C　「好啊，找宇辰。」小恩的事，老師等一下會處理吧。', d:-1,
-       result:'宇辰那組已經四個人了。最後老師把小恩排進隔壁三人組。\n\n小恩整節課都在看別人操作，沒碰到器材。下課時，他一個人先走出教室。'}
-    ]
-  },
-  corridor:{
-    name:'走廊', color:'#F4A261',
-    intro:{tag:'走廊', title:'散了一地的作業簿',
-      body:'下課鐘響，走廊擠滿了人。四年級學弟推著全班的作業簿要送去辦公室，被跑過去的人撞到，簿子散了一地。撞他的人早就跑遠了，靠牆的兩個人在笑。\n\n品妍在樓梯口對你揮手：「快點啦！合作社的布丁要賣完了！」'},
-    task:'撿起地上 3 本發光的作業簿，放回學弟的推車裡。',
-    options:[
-      {short:'蹲下來幫忙撿', label:'A　蹲下來幫學弟撿簿子。', d:2, help:true,
-       result:'三本撿完，學弟小聲說了謝謝，還是一直低著頭。\n\n你跑到合作社時布丁已經賣完了。品妍說：「就跟你說要快一點。」'},
-      {short:'繞過去找品妍', label:'B　對品妍喊「來了！」，從旁邊繞過去。', d:-1,
-       result:'你走到樓梯口回頭看，學弟還蹲在地上一本一本撿，旁邊的人從他身邊走過去。\n\n品妍買到最後兩個布丁，分了你一個。'},
-      {short:'叫笑的人一起撿', label:'C　轉頭對笑的人說：「你們也來幫忙撿啦。」', d:1, help:true, callOut:true,
-       result:'笑的人愣了一下，其中一個說：「又不是我撞的。」另一個還是走過來撿了兩本。\n\n氣氛有點尷尬，學弟推著車快步離開了。'}
-    ]
-  },
-  playground:{
-    name:'操場', color:'#2A9D8F',
-    intro:{tag:'操場', title:'掉棒',
-      body:'大隊接力練習，你們班跟隔壁班比一輪。交棒給小恩的時候，棒子掉在地上，你們班從第一名變成最後一名。\n\n六年級的宇翔學長是接力指導，他雙手叉腰：「都是他啦，練那麼多次還會掉。」小恩站在原地沒說話。'},
-    task:'接力棒還在地上，先走過去把它撿起來。',
-    dialog:{speaker:null, body:'你拿著接力棒，學長、小恩和其他人都看著你。'},
-    options:[
-      {short:'找小恩再練一次', label:'A　把棒子遞給小恩：「我們兩個再練一次交棒。」', d:2,
-       result:'小恩接過棒子。你們在旁邊練了五次交棒，第四次開始他都接住了。\n\n學長走過來看了一下，沒再說什麼。'},
-      {short:'說自己也有責任', label:'B　跟學長說：「我剛剛交棒也太快了，不全是他的問題。」', d:1,
-       result:'學長皺眉：「那你們兩個都再練十次。」大家都轉頭看你們。\n\n練到一半，小恩小聲說了一句「對不起」，你聽不出來是對你還是對學長說的。'},
-      {short:'把棒子還給老師', label:'C　不說話，把棒子拿去還給體育老師。', d:-1,
-       result:'老師接過棒子，吹哨叫大家集合。\n\n回教室的路上，有人學小恩掉棒的動作，大家笑成一團。小恩走在最後面。'}
-    ]
-  },
-  library:{
-    name:'圖書室', color:'#6D597A',
-    intro:{tag:'圖書室', title:'書架另一邊',
-      body:'班級共讀時間，老師請你去圖書室借《昆蟲的家》。'},
-    task:'書在第二排書架，會發光的那一本。找到後把它拿起來。',
-    dialog:{speaker:'阿哲', body:'你拿到書的時候，書架另一邊傳來阿哲的聲音：「小恩超怪的，都不講話，跟他同一組有夠尷尬。」\n\n你從書縫看過去，小恩就站在第三排後面，手上的書停在同一頁很久了。'},
-    options:[
-      {short:'提醒阿哲小恩在旁邊', label:'A　走過去跟阿哲說：「小恩在隔壁排喔。」', d:1,
-       result:'阿哲臉一下子紅了，探頭看到小恩，馬上安靜下來。\n\n小恩把書放回架上，先走出圖書室。阿哲回教室後一直不敢看小恩。'},
-      {short:'假裝沒聽到', label:'B　假裝沒聽到，把書拿去給圖書老師登記。', d:-1,
-       result:'你登記完走出去，阿哲他們還在小聲講。\n\n小恩比你晚很久才回到教室。'},
-      {short:'之後私下問阿哲', label:'C　先不說，回教室後找時間私下問阿哲為什麼這樣說。', d:1,
-       result:'下課你問阿哲，他說：「我只是覺得他都不跟人講話很奇怪啊。」\n\n你說小恩可能只是比較慢熟。阿哲想了一下：「好吧，下次分組再問問他。」'},
-      {short:'去找小恩一起回教室', label:'D　走到第三排，問小恩要不要一起回教室。', d:2,
-       result:'小恩看到你有點驚訝，說：「好啊。」\n\n回教室的路上，他問你《昆蟲的家》好不好看。這是他第一次主動跟你說話。'}
-    ]
-  }
-};
-const ORDER = ['classroom','corridor','playground','library'];
-const UI = {
-  welcome:{tag:'中庭', title:'早安！今天也是上學日',
-    body:'早上 7:50，校園溫度 20°C。\n\n四扇門通往教室、走廊、操場、圖書室，順序自己決定。每個地方都會遇到一件事，沒有標準答案，選你真的會做的那一個。\n\n指著門按扳機就能進去。'},
-};
+/* ======================== 題庫 ======================== */
+// 題庫：每題 acc＝對方不小心、int＝對方故意
+// 選項格式：[類型, 選項文字, 不小心時的反應, 關係分, 故意時的反應, 關係分]
+// 類型：hit 動手／衝動行為、insult 說話帶刺、hold 先忍下來、adult 找大人幫忙、ask 先問清楚、talk 好好講出來
+const BANK = [
+/* ---------------- 教室 ---------------- */
+{ id:'c1', place:'classroom', title:'鉛筆盒被撞掉', npc:{ name:'阿哲', shirt:'#3a86ff' },
+  event:'下課時，阿哲走過你的桌子，把你的鉛筆盒撞到地上，鉛筆滾了一地。',
+  acc:'阿哲手上抱著一大疊作業簿，看不到腳下。',
+  int:'阿哲撞完回頭看了你一眼，跟旁邊的人笑了一下。',
+  o:[
+   ['hit','抓起他的作業簿丟到地上：「換你撿！」','作業簿散了一地，阿哲愣住：「我又不是故意的！」老師走過來，叫你們兩個都留下來。',-2,'阿哲大叫：「老師！他丟我東西！」老師只看到你丟簿子，先叫你過去。',-2],
+   ['insult','「你眼睛長在哪裡啦！」','阿哲臉沉下來：「我就看不到啊，兇什麼。」他走掉了，沒幫你撿。',-2,'阿哲笑得更大聲：「生氣了喔～」旁邊的人也跟著笑。',-1],
+   ['ask','「你是故意的嗎？」','阿哲趕快說：「不是啦！我看不到前面，對不起。」他放下簿子，蹲下來幫你撿。',2,'阿哲聳聳肩：「沒有啊。」不過他沒再笑了，他知道你有在注意。',1],
+   ['talk','「你撞到我的鉛筆盒了，幫我一起撿好嗎？」','「喔，對不起！」阿哲放下簿子，幫你把鉛筆撿回來。',2,'阿哲愣了一下，不太情願地撿了兩支給你。旁邊的人沒再笑了。',1]
+  ]},
+{ id:'c2', place:'classroom', title:'「我不要！」', npc:{ name:'小米', shirt:'#ffbe0b', hair:'#4a2c1a' },
+  event:'老師說兩人一組。你走向小米，她馬上說：「我不要！」',
+  acc:'小米一邊說一邊指著後面的品妍，她們下課就約好了。',
+  int:'小米說完，跟隔壁的人小聲說：「他很兇耶。」',
+  o:[
+   ['hit','把她桌上的課本推到旁邊：「誰稀罕！」','課本掉到地上。小米嚇一跳：「我是說我已經有組了啦！」全班都轉頭看你。',-2,'小米大叫：「你看，他就是很兇！」老師走過來，先問你為什麼推東西。',-2],
+   ['insult','「誰想跟你同組啊！」','小米眼眶紅了：「我只是跟品妍約好了……」她一整天都沒跟你說話。',-2,'小米哼一聲：「就說你很兇。」你剛好讓她說的話變成真的。',-1],
+   ['hold','什麼都不說，回座位趴著。','品妍走過來說：「小米早就跟我約了，不是討厭你啦。」你還是悶了一整節課。',0,'你一個人趴著，最後老師幫你找了組。你心裡一直想著那句「他很兇」。',0],
+   ['talk','「你說不要，我有點難過。你是不想跟我一組嗎？」','小米趕快揮手：「不是啦！我跟品妍先約好了。下次跟你一組好不好？」',2,'小米有點不好意思，沒有回答。隔壁的人說：「他好像也沒那麼兇。」',1]
+  ]},
+{ id:'c3', place:'classroom', title:'分數被唸出來', npc:{ name:'宇辰', shirt:'#ffbe0b' },
+  event:'數學考卷發下來，你考 62 分。宇辰經過你的桌子，大聲唸出：「六十二！」',
+  acc:'宇辰唸完馬上摀住嘴巴，好像自己也嚇了一跳。',
+  int:'宇辰唸完，轉頭跟大家說：「他才六十二耶！」',
+  o:[
+   ['hit','把考卷揉成一團丟向他。','紙團打到宇辰的頭。他摀著頭說：「我只是不小心唸出來啦……」老師沒收了你的考卷。',-2,'紙團沒打到他，打到旁邊的品妍。現在有兩個人在生你的氣。',-2],
+   ['insult','「你考幾分？你最笨了啦！」','宇辰本來要道歉，聽到這句就把話吞回去：「好啦，算我多嘴。」',-1,'宇辰大笑：「我考 90 啊！」大家又笑了一次。',-1],
+   ['adult','舉手跟老師說：「宇辰把我的分數唸出來。」','老師提醒全班分數是自己的事。宇辰小聲跟你說：「對不起，我不是故意的。」',1,'老師請宇辰下課留下來。他回座位時沒再看你。',1],
+   ['talk','「分數是我的事，請你不要唸出來。」','宇辰摀著嘴：「對不起，我順口就唸了。」',2,'宇辰愣了一下：「好啦，不唸就不唸。」他回座位了。',1]
+  ]},
+{ id:'c4', place:'classroom', title:'橡皮擦斷了', npc:{ name:'阿凱', shirt:'#8ac926' },
+  event:'阿凱跟你借新的橡皮擦，還回來的時候斷成兩半。',
+  acc:'阿凱手上拿著兩半，一直想把它拼回去。',
+  int:'你剛剛看到阿凱用美工刀在切它玩。',
+  o:[
+   ['hit','搶回來，順手打他的手。','阿凱手一縮：「很痛耶！我本來要賠你的！」',-2,'阿凱也打回來，你們兩個都被叫去走廊。',-2],
+   ['insult','「你很爛耶，以後不要碰我的東西！」','阿凱低著頭說：「我又不是故意……」他把兩半放在你桌上就走了。',-1,'「小氣鬼。」阿凱翻白眼，把橡皮擦丟回你桌上。',-1],
+   ['ask','「這是怎麼斷的？」','阿凱說：「我擦太用力就斷了，對不起，我明天帶一個新的給你。」',2,'阿凱支支吾吾說不出來，最後說：「好啦，我拿刀切的。」',1],
+   ['talk','「這是我新買的，斷掉我很生氣，你要賠我一個。」','「好，我明天帶新的來。」隔天阿凱真的帶了一個新的。',2,'阿凱想了一下：「好啦，我賠你。」他把自己的橡皮擦給你。',1]
+  ]},
+{ id:'c5', place:'classroom', title:'打飯被插隊', npc:{ name:'小安', shirt:'#f15bb5', hair:'#3b2416' },
+  event:'中午排隊打飯，小安直接站到你前面。',
+  acc:'小安剛從廁所回來，她去廁所前就排在附近。',
+  int:'小安擠進來以後，跟後面的朋友眨眨眼。',
+  o:[
+   ['hit','把她推出隊伍。','小安踉蹌一下，湯匙掉到地上：「我本來就排這裡啊！」',-2,'小安大叫：「他推我！」值日生跑去找老師。',-2],
+   ['insult','「插隊很不要臉耶！」','小安臉紅了：「我去廁所前就排在這裡了……」後面的人開始小聲講話。',-1,'小安：「你才不要臉。」你們吵到老師過來。',-1],
+   ['hold','不說話，瞪著她的後腦勺。','小安一直沒發現。你打完飯還是很生氣，吃飯時一直想著這件事。',0,'小安完全不在乎，下次打飯她又插到你前面。',-1],
+   ['talk','「我排在你前面，請你排後面。」','「啊，我以為我排這裡，對不起！」小安走到後面去。',2,'小安撇撇嘴，還是走到後面去了。',1]
+  ]},
+{ id:'c6', place:'classroom', title:'椅背一直被撞', npc:{ name:'宇辰', shirt:'#ffbe0b' },
+  event:'上課的時候，有人一直撞你的椅背，你寫的字都歪了。',
+  acc:'你轉頭，後面的宇辰正在書包裡翻東西，手肘一直撞到你的椅子。',
+  int:'你轉頭，宇辰馬上把腳縮回去，假裝在寫字。',
+  o:[
+   ['hit','轉身用力拍他的桌子。','宇辰嚇一跳：「我在找東西啦！」老師叫你們兩個站起來。',-2,'宇辰大喊：「老師，他打我桌子！」老師只看到你轉身拍桌。',-2],
+   ['insult','大聲說：「你很煩耶！」','全班轉頭看你。宇辰小聲說：「對不起嘛……」老師提醒你上課不要大聲。',-1,'全班轉頭看你，宇辰一臉無辜。老師以為是你在吵。',-1],
+   ['adult','舉手跟老師說後面一直撞到我。','老師請宇辰把桌子往後挪一點，事情解決了。',1,'老師請宇辰坐好。他接下來都不敢再踢。',1],
+   ['talk','小聲轉頭說：「你撞到我的椅子了，請你停下來。」','宇辰：「啊，抱歉。」他把桌子往後拉。',2,'宇辰笑了一下，但後來就沒再踢了。',1]
+  ]},
+/* ---------------- 走廊 ---------------- */
+{ id:'h1', place:'corridor', title:'走廊被撞', npc:{ name:'阿凱', shirt:'#8ac926' },
+  event:'下課時你在走廊走，被後面跑過來的阿凱撞了一下，肩膀很痛。',
+  acc:'阿凱在玩鬼抓人，一邊跑一邊回頭看後面。',
+  int:'阿凱撞完回頭說：「擋路啦！」',
+  o:[
+   ['hit','追上去從後面推他。','阿凱跌倒，膝蓋擦破皮。他哭著說：「我又不是故意的！」導護老師走過來。',-2,'阿凱轉身推回來，你們在走廊打起來，被叫去學務處。',-2],
+   ['insult','「你沒長眼睛喔！」','阿凱停下來說：「抱歉啦，那麼兇幹嘛。」他不太開心地走了。',-1,'阿凱回頭做了一個鬼臉，跑掉了。',-1],
+   ['ask','「你剛剛是故意撞我的嗎？」','阿凱跑回來：「沒有沒有，我在玩鬼抓人。你還好嗎？」',2,'阿凱停了一下：「……沒有啦。」之後他經過你身邊都會繞開。',1],
+   ['talk','「你撞到我了，很痛。走廊不要用跑的。」','「對不起！」阿凱停下來，用走的離開。',2,'阿凱翻白眼，但他接下來用走的了。',1]
+  ]},
+{ id:'h2', place:'corridor', title:'被叫綽號', npc:{ name:'品妍', shirt:'#ff70a6', hair:'#3b2416' },
+  event:'你經過隔壁班門口，聽到有人喊你的綽號：「火山～」',
+  acc:'喊的是品妍，她笑著跟你揮手，好像以為你喜歡這個綽號。',
+  int:'喊完，好幾個人一起大喊：「火山爆發！」然後大笑。',
+  o:[
+   ['hit','衝過去抓住最近那個人的衣服。','品妍嚇得往後退：「我以為你喜歡這個綽號……」她之後都不太敢靠近你。',-2,'衣服被你扯破了，那幾個人去告訴老師。他們笑你的事，變成你扯人衣服的事。',-2],
+   ['insult','喊回去：「你們才是白癡！」','品妍愣住了，揮著的手停在半空中。',-2,'他們笑得更大聲：「你看，爆發了！」',-1],
+   ['hold','假裝沒聽到，快步走過去。','品妍以為你在生她的氣，有點難過。',0,'他們今天沒再喊，但明天可能還會喊。',0],
+   ['talk','「我不喜歡這個綽號，請叫我的名字。」','品妍趕快說：「好！對不起，我以為你喜歡。」',2,'其中一個人說：「好啦好啦。」笑聲停了。',1]
+  ]},
+{ id:'h3', place:'corridor', title:'水壺被踢倒', npc:{ name:'小米', shirt:'#ffbe0b', hair:'#4a2c1a' },
+  event:'你的水壺放在走廊地上，被走過的小米踢倒，水灑了一地，你的外套濕了一角。',
+  acc:'小米一邊走一邊看手上的通知單，沒看到地上。',
+  int:'小米踢完，跟旁邊的人說：「誰叫他放地上。」',
+  o:[
+   ['hit','拿起水壺往她身上潑。','小米的衣服濕了，她哭著去找老師：「我又不是故意的！」',-2,'小米的通知單也濕了。老師要你們兩個都寫反省單。',-2],
+   ['insult','「你走路不會看喔！」','小米：「對不起嘛，幹嘛這麼兇。」',-1,'小米：「誰叫你放地上，活該。」你們越吵越大聲。',-1],
+   ['adult','去找老師拿抹布，順便說水壺被踢倒。','老師請小米一起擦，小米一直跟你說對不起。',1,'老師聽完，請小米跟你道歉，你們一起把地擦乾。',1],
+   ['talk','「我的水壺被你踢倒了，可以幫我一起擦嗎？」','「啊！對不起！」小米蹲下來幫你擦。',2,'小米停了一下：「……好啦。」她擦完說：「下次不要放地上。」',1]
+  ]},
+{ id:'h4', place:'corridor', title:'新鞋被踩', npc:{ name:'宇辰', shirt:'#ffbe0b' },
+  event:'放學排路隊，後面的宇辰一直往前擠，踩到你的新鞋。',
+  acc:'宇辰後面的人一直推，他也被擠過來。',
+  int:'宇辰踩完低頭看你的鞋子，笑著說：「新鞋喔？」',
+  o:[
+   ['hit','用力踩回去。','宇辰痛得叫出來：「是後面推我的！」導護老師把你叫到前面。',-2,'宇辰推你一把，整排路隊亂成一團。',-2],
+   ['insult','「你很噁心耶，鞋子髒了你要賠！」','宇辰：「又不是我推的……」他很委屈。',-1,'宇辰：「賠你個頭啦。」',-1],
+   ['ask','「是有人推你嗎？」','宇辰：「對啊！後面一直推！」你們一起跟後面的人說不要推。',2,'宇辰：「……沒有啦。」他自己退後了一步。',1],
+   ['talk','「你踩到我的鞋子了，請你退後一點。」','宇辰：「對不起，後面一直推。」他轉頭請後面的人不要推。',2,'宇辰退了一步，嘴巴還在唸，但沒再踩了。',1]
+  ]},
+{ id:'h5', place:'corridor', title:'樓梯口被擋住', npc:{ name:'阿哲', shirt:'#3a86ff' },
+  event:'你要幫老師送作業本，阿哲和兩個同學並排擋在樓梯口。你說「借過」，他們沒讓開。',
+  acc:'他們聊天聊得很開心，好像沒聽到你說話。',
+  int:'阿哲聽到了，故意張開雙手：「這裡不能過喔～」',
+  o:[
+   ['hit','用作業本把中間的人擠開。','阿哲差點跌倒：「你幹嘛啦！說一聲就好了！」',-2,'阿哲跌坐在樓梯上，三個人一起去告訴老師。',-2],
+   ['insult','「擋路的笨蛋，讓開啦！」','他們嚇一跳讓開了，但阿哲說：「好兇喔。」',-1,'「笨蛋叫誰？」他們把樓梯擋得更緊。',-1],
+   ['adult','回頭去找導護老師幫忙。','老師還沒走過來，他們就聊完走了，你多花了一點時間。',0,'老師請他們讓路，他們不敢再擋。',1],
+   ['talk','大聲一點再說一次：「不好意思，借過！我要送作業。」','「喔，抱歉！」他們馬上靠邊。',2,'他們互看一眼，還是讓開了。',1]
+  ]},
+{ id:'h6', place:'corridor', title:'帽子被拿走', npc:{ name:'阿哲', shirt:'#3a86ff' },
+  event:'阿哲從你頭上拿走帽子，拿著就跑。',
+  acc:'昨天你也拿過阿哲的帽子玩，他好像以為你們在玩。',
+  int:'阿哲把帽子丟給別人，大家輪流傳，就是不給你。',
+  o:[
+   ['hit','衝過去把他撲倒。','阿哲倒在地上：「昨天你也拿我的啊！」他的手肘流血了。',-2,'帽子拿回來了，但你被叫去學務處。',-2],
+   ['insult','「還我啦！你這個小偷！」','阿哲臉色變了：「我不是小偷，我以為在玩。」他把帽子丟在地上走了。',-1,'「小偷來追我啊～」他們跑得更開心了。',-1],
+   ['hold','站在原地不追，等他們玩膩。','阿哲等不到你追，覺得無聊，自己把帽子戴回你頭上。',1,'上課鐘響，他們把帽子丟在走廊上，帽子被踩髒了。',0],
+   ['talk','「我現在不想玩，把帽子還我。」','「喔，好啦。」阿哲把帽子還給你。',2,'阿哲看你很認真，就把帽子還你了：「開玩笑的嘛。」',1]
+  ]},
+/* ---------------- 操場 ---------------- */
+{ id:'p1', place:'playground', title:'躲避球打到臉', npc:{ name:'宇辰', shirt:'#ffbe0b' },
+  event:'躲避球比賽，球打到你的臉，很痛。丟球的是對面的宇辰。',
+  acc:'宇辰本來瞄準你的腳，球彈起來才打到臉。他舉手說：「對不起！」',
+  int:'規則是不能打頭。宇辰丟完跟隊友擊掌：「爆頭！」',
+  o:[
+   ['hit','撿起球用力砸回他的臉。','宇辰剛剛已經道歉了，被球砸到也哭了。老師叫你下場。',-2,'你也犯規了，老師叫你們兩個都下場。',-2],
+   ['insult','「你很爛耶！故意打頭！」','宇辰：「我剛剛有說對不起了啊！」大家都在看你。',-1,'宇辰：「是你自己躲不好。」比賽停了下來。',-1],
+   ['adult','舉手跟裁判老師說被打到頭。','老師看了你的臉，宇辰又跑過來道歉一次。',1,'老師判宇辰犯規，請他下場。',1],
+   ['talk','「打到臉了，很痛，你要小心。」','宇辰跑過來：「真的對不起，你還好嗎？」',2,'宇辰聳聳肩：「好啦。」接下來他都瞄準腳。',1]
+  ]},
+{ id:'p2', place:'playground', title:'鞦韆不換人', npc:{ name:'小安', shirt:'#f15bb5', hair:'#3b2416' },
+  event:'你排隊等鞦韆等了很久。你說換人，小安說：「再十下！」她已經說了三次。',
+  acc:'小安一直看著天空盪，好像不知道你已經等很久。',
+  int:'小安看了你一眼，盪得更高：「我就是不要下來。」',
+  o:[
+   ['hit','抓住鞦韆的鐵鍊讓它停下來。','鞦韆突然停住，小安差點摔下來，她嚇哭了。',-2,'小安摔到沙地上，膝蓋破皮，你被叫去健康中心陪她。',-2],
+   ['insult','「你很自私耶！霸佔鞦韆！」','小安：「我又不知道你等很久……」她下來了，但很不開心。',-1,'小安：「我先來的！」她盪得更久了。',-1],
+   ['adult','去找導護老師說鞦韆一直沒換人。','老師說每人盪二十下，小安說：「好喔！」',1,'老師請小安下來換你。她瞪了你一眼。',0],
+   ['talk','「我等很久了，你數到十就下來，我幫你數。」','「喔好！」你們一起數到十，她就下來了。',2,'小安哼了一聲，但你在旁邊數，她數到十還是下來了。',1]
+  ]},
+{ id:'p3', place:'playground', title:'接力輸了被怪', npc:{ name:'阿凱', shirt:'#8ac926' },
+  event:'大隊接力練習輸了，阿凱指著你說：「都是你跑太慢啦！」',
+  acc:'阿凱說完自己也愣了一下，好像只是一時太生氣。',
+  int:'阿凱轉頭跟其他人說：「下次不要讓他跑。」',
+  o:[
+   ['hit','衝過去推他：「你才慢！」','阿凱被推倒，大家圍過來。本來是比賽輸了，現在變成打架。',-2,'阿凱推回來，老師把你們兩個拉開。',-2],
+   ['insult','「你自己也很爛好不好！」','阿凱：「我只是說說而已……」你們都不說話了。',-1,'「我比你快多了！」兩個人越吵越大聲。',-1],
+   ['hold','一個人走到旁邊，踢地上的沙。','過一會兒，阿凱走過來：「欸，我剛剛太兇了。」',0,'其他人也開始覺得是你的錯，沒人來找你。',-1],
+   ['talk','「我有盡力跑，被這樣說我很難過。我們一起想怎麼練。」','阿凱抓抓頭：「對不起，我太生氣了。我們來練交棒好了。」',2,'阿凱愣了一下，其他人說：「對啊，一起練啦。」',1]
+  ]},
+{ id:'p4', place:'playground', title:'籃球被拿走', npc:{ name:'宇辰', shirt:'#ffbe0b' },
+  event:'你在投籃，宇辰跑過來把你的球拿走，跟他朋友玩起來。',
+  acc:'宇辰手上沒有球，他好像以為那是班上的公用球。',
+  int:'宇辰知道那是你帶來的，還說：「借一下會怎樣？」',
+  o:[
+   ['hit','衝過去把球搶回來，順便撞他。','宇辰被撞倒：「我以為是公用的！」',-2,'宇辰倒地後大喊犯規，大家都說你太兇。',-2],
+   ['insult','「小偷！還我！」','宇辰臉紅了：「我才不是小偷，我以為是班上的。」',-1,'宇辰把球丟得遠遠的：「自己去撿。」',-1],
+   ['ask','「你知道這是我的球嗎？」','宇辰：「不知道耶，我以為是班上的。」他把球還你。',2,'宇辰：「知道啊，借一下嘛。」他還是抱著球。',0],
+   ['talk','「那是我帶來的球，請你還我。想玩可以一起投。」','「啊，原來是你的！」宇辰把球還你，你們一起投了十分鐘。',2,'宇辰把球還你：「好啦，一起投。」',1]
+  ]},
+{ id:'p5', place:'playground', title:'被說作弊', npc:{ name:'小米', shirt:'#ffbe0b', hair:'#4a2c1a' },
+  event:'玩鬼抓人，你明明沒被碰到，小米大喊：「你被抓到了！作弊！」',
+  acc:'小米站的位置被溜滑梯擋住，她可能真的以為有碰到你。',
+  int:'小米笑著跟大家說：「他每次都作弊。」',
+  o:[
+   ['hit','用力推她：「我才沒有！」','小米跌倒，大家都停下來。現在沒人想跟你玩。',-2,'小米跌倒後，大家更相信她說的話。',-2],
+   ['insult','「你眼睛有問題啦！」','小米：「我真的有看到啊……」遊戲玩不下去了。',-1,'小米：「你看，作弊還罵人。」',-1],
+   ['ask','「你有看到碰到哪裡嗎？我們問旁邊的人。」','旁邊的人說沒碰到，小米說：「喔，那我看錯了。」',2,'旁邊的人說沒碰到，小米就不說話了。',1],
+   ['talk','「我沒有被碰到，被說作弊我很不舒服。」','小米：「好啦，可能我看錯。」遊戲繼續。',2,'小米撇撇嘴，但大家繼續玩，沒人再說你作弊。',1]
+  ]},
+{ id:'p6', place:'playground', title:'沙子飛進眼睛', npc:{ name:'阿哲', shirt:'#3a86ff' },
+  event:'你在沙坑旁邊，阿哲撒起來的沙子飛到你眼睛裡。',
+  acc:'阿哲背對著你在挖洞，沙子是被風吹過來的。',
+  int:'阿哲又抓起一把沙，對著你笑：「再一次！」',
+  o:[
+   ['hit','抓一大把沙丟回去。','阿哲滿臉沙子，哭著跑去找老師：「我在挖洞啦！」',-2,'你們開始互丟沙子，兩個人都被叫去洗臉和罰站。',-2],
+   ['insult','「你白癡喔！」','阿哲：「風吹的啦……」他不再理你了。',-1,'「白癡在說誰？」他又撒了一把。',-1],
+   ['adult','先去洗眼睛，再跟老師說。','老師請阿哲換個地方挖。阿哲跑來問你眼睛還好嗎。',1,'老師請阿哲道歉，今天下課不能玩沙坑。',1],
+   ['talk','「沙子跑進我眼睛了，請你不要往這邊撒。」','「啊！對不起！」阿哲帶你去洗眼睛。',2,'阿哲停下來：「好啦，有那麼嚴重嗎？」他沒再撒了。',1]
+  ]},
+/* ---------------- 安親班 ---------------- */
+{ id:'a1', place:'anqin', title:'作業被偷看', npc:{ name:'阿翔', shirt:'#00bbf9' },
+  event:'你在寫數學作業，旁邊的阿翔一直把頭湊過來看。',
+  acc:'阿翔的眼睛一直看著你桌上的貼紙。',
+  int:'阿翔一邊看，一邊把你的答案抄到他的簿子上。',
+  o:[
+   ['hit','用手肘把他頂開。','阿翔撞到桌角：「我只是想看你的貼紙！」陳老師走過來。',-2,'阿翔大叫：「他打我！」陳老師先處理你。',-2],
+   ['insult','「走開啦，抄襲鬼！」','阿翔：「我又沒有抄，我在看貼紙……」大家都轉頭看他，他很尷尬。',-2,'阿翔：「誰抄了？」你們吵起來。',-1],
+   ['ask','「你在看什麼？」','阿翔指著貼紙：「這個在哪裡買的？」',2,'阿翔趕快把頭轉回去，沒再看了。',1],
+   ['talk','用手遮住作業：「我寫作業的時候不要看，寫完再聊。」','「喔好，我是想問你貼紙啦。」',2,'阿翔嘟著嘴，但自己開始算了。',1]
+  ]},
+{ id:'a2', place:'anqin', title:'餅乾不見了', npc:{ name:'小珊', shirt:'#9b5de5', hair:'#3b2416' },
+  event:'點心時間，你留在盤子上的最後一塊餅乾不見了，小珊正在吃餅乾。',
+  acc:'小珊的盤子跟你的放在一起，兩個盤子長得一模一樣。',
+  int:'小珊邊吃邊說：「你又沒吃，放著浪費。」',
+  o:[
+   ['hit','把她手上的餅乾打掉。','餅乾掉到地上碎了，小珊：「我以為是我的！」現在誰都沒得吃。',-2,'小珊哭著去找陳老師。',-2],
+   ['insult','「你很貪吃耶，豬！」','小珊眼眶紅了：「我拿錯了嘛……」',-2,'小珊：「你才是豬。」',-1],
+   ['ask','「那塊是我的嗎？」','小珊看了一下：「啊！對不起，我拿錯盤子了。」她把自己的一塊給你。',2,'小珊不說話，但把剩下的一半還給你。',1],
+   ['adult','去跟陳老師說餅乾不見了。','陳老師多給你一塊，小珊跟你說對不起。',1,'陳老師請小珊跟你道歉，下次點心不能先拿。',1]
+  ]},
+{ id:'a3', place:'anqin', title:'「這麼簡單也不會？」', npc:{ name:'阿翔', shirt:'#00bbf9' },
+  event:'你拿一題數學去問陳老師，旁邊的阿翔說：「這麼簡單也不會？」',
+  acc:'阿翔手上拿著講義，講義最上面印著「這麼簡單也不會？挑戰看看！」',
+  int:'阿翔說完，跟小珊一起笑：「他每題都要問。」',
+  o:[
+   ['hit','撕掉他講義的一角。','阿翔：「我是在唸講義啊！」他的講義破了，陳老師要你賠一份。',-2,'陳老師看到你撕講義，要你寫完才能回家。',-2],
+   ['insult','「你才笨，你全家都笨！」','阿翔：「我是在唸講義上的字啦……」大家都安靜下來。',-2,'阿翔：「罵我家人喔？」他也開始罵你，吵到老師過來。',-2],
+   ['hold','假裝沒聽到，繼續問老師。','後來你看到講義上印的字，原來他是在唸題目。',1,'阿翔沒得到反應，覺得無聊，自己寫作業去了。',0],
+   ['talk','「我不會就問，這樣才會進步。」','阿翔：「我是在唸講義啦，你看。」你們都笑了。',2,'陳老師聽到，說：「他說得對。」阿翔不說話了。',1]
+  ]},
+{ id:'a4', place:'anqin', title:'桌遊輸了被笑', npc:{ name:'小珊', shirt:'#9b5de5', hair:'#3b2416' },
+  event:'寫完作業可以玩桌遊。你輸了，小珊拍手大笑：「你最爛！」',
+  acc:'剛剛小珊自己輸的時候，也大喊：「我最爛！」',
+  int:'小珊只對你這樣喊，還跟別人說：「下次不要跟他玩。」',
+  o:[
+   ['hit','把桌上的卡片掃到地上。','卡片散了一地，大家都不能玩了。小珊：「我只是開玩笑……」',-2,'大家生氣地看著你，陳老師說今天桌遊時間結束。',-2],
+   ['insult','「你才爛，作弊鬼！」','小珊：「我又沒作弊！」氣氛變得很僵。',-1,'小珊：「你看，輸不起。」',-1],
+   ['hold','站起來，走去看書。','小珊沒發現你不開心，繼續玩下一局。',0,'小珊跟別人說：「他生氣了。」',0],
+   ['talk','「輸了已經很難過，你這樣說我更不舒服。再來一局？」','小珊：「喔，對不起。再一局！」',2,'小珊有點不好意思：「好啦，再一局。」',1]
+  ]},
+{ id:'a5', place:'anqin', title:'位子被坐走', npc:{ name:'阿翔', shirt:'#00bbf9' },
+  event:'你去廁所回來，你的位子被阿翔坐走了，你的書包被放到地上。',
+  acc:'阿翔今天第一天來，陳老師剛剛跟他說「先找空位坐」。',
+  int:'阿翔翹著腳說：「誰先坐就是誰的。」',
+  o:[
+   ['hit','把他從椅子上拉下來。','阿翔摔到地上，他第一天來就嚇哭了。',-2,'你們扭成一團，陳老師打電話給兩個人的家長。',-2],
+   ['insult','「滾開！這是我的位子！」','阿翔嚇一跳，趕快站起來：「對不起，我不知道……」他整天都不敢跟你說話。',-1,'阿翔：「上面有寫你名字嗎？」',-1],
+   ['ask','「這是我的位子，老師有叫你坐這裡嗎？」','阿翔：「老師說先找空位……原來是你的，我換位子。」',2,'阿翔不說話。陳老師聽到，請他換位子。',1],
+   ['talk','「這是我的位子，我的書包被放在地上，請你換位子。」','「啊，對不起！」阿翔幫你把書包撿起來。',2,'阿翔慢慢站起來：「好啦。」',1]
+  ]},
+{ id:'a6', place:'anqin', title:'被偷拍', npc:{ name:'小珊', shirt:'#9b5de5', hair:'#3b2416' },
+  event:'你寫作業寫到睡著，醒來發現小珊拿著平板對著你。',
+  acc:'小珊對著窗外，窗外有一道彩虹。',
+  int:'小珊正在給別人看照片，大家都在笑你睡覺的樣子。',
+  o:[
+   ['hit','搶她的平板。','平板掉到地上，螢幕裂了。小珊：「我是在拍彩虹！」',-2,'平板掉到地上，螢幕裂了。大家不記得照片的事，只記得你摔壞平板。',-2],
+   ['insult','「刪掉啦！你很討厭耶！」','小珊：「我在拍彩虹，你自己看！」她很生氣。',-1,'小珊：「刪就刪，兇什麼。」大家還在笑。',-1],
+   ['ask','「你在拍什麼？可以給我看嗎？」','小珊給你看：「彩虹！你看！」照片裡只有一點點你的手。',2,'小珊不太想給你看。你說要找老師，她就刪掉了。',1],
+   ['talk','「我不喜歡被拍，請你刪掉，我想看你刪。」','小珊：「我拍彩虹啦，不過有拍到你的這張我刪掉。」',2,'小珊不情願地當著你的面刪掉了。',1]
+  ]}
+];
 
 /* ======================== 基本設定 ======================== */
 const FONT = '"Noto Sans TC","PingFang TC","Microsoft JhengHei","Heiti TC",sans-serif';
 const ACCENT = '#2A9D8F';
-const state = { warmth:0, done:{}, log:[] };
 
 const renderer = new THREE.WebGLRenderer({ antialias:true });
 renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
@@ -225,92 +401,6 @@ function textPlane(w, h, draw){
   return new THREE.Mesh(new THREE.PlaneGeometry(w,h), new THREE.MeshBasicMaterial({ map: canvasTex(c) }));
 }
 
-/* ======================== 面板（情境卡） ======================== */
-class Panel {
-  constructor(w=1.35){
-    this.w = w; this.W = 1024; this.H = 400;
-    this.canvas = document.createElement('canvas'); this.ctx = this.canvas.getContext('2d');
-    this.tex = null;
-    this.mesh = new THREE.Mesh(new THREE.PlaneGeometry(1,1), new THREE.MeshBasicMaterial({ transparent:true, depthWrite:false, depthTest:false }));
-    this.mesh.userData.kind = 'panel'; this.mesh.userData.panel = this;
-    this.mesh.renderOrder = 900; this.mesh.visible = false;
-    this.hover = -1;
-  }
-  set(c){
-    this.c = c; this.hover = -1;
-    const ctx = this.ctx, W = this.W, pad = 60, inner = W - pad*2;
-    let y = pad;
-    const L = { tag:null, title:[], body:[], btns:[] };
-    if (c.tag){ L.tagY = y; y += 70; }
-    if (c.title){ ctx.font = `700 60px ${FONT}`; L.title = wrap(ctx, c.title, inner); L.titleY = y; y += L.title.length*76 + 14; }
-    if (c.body){ ctx.font = `500 42px ${FONT}`; L.body = wrap(ctx, c.body, inner); L.bodyY = y; y += L.body.length*62; }
-    y += 30;
-    ctx.font = `700 40px ${FONT}`;
-    (c.buttons||[]).forEach(b => {
-      const lines = wrap(ctx, b.label, inner - 64);
-      const h = lines.length*54 + 46;
-      L.btns.push({ x:pad, y, w:inner, h, lines, b });
-      y += h + 22;
-    });
-    y += pad - 22;
-    this.L = L; this.H = Math.max(240, Math.round(y));
-    this.canvas.width = W; this.canvas.height = this.H;
-    if (this.tex) this.tex.dispose();
-    this.tex = canvasTex(this.canvas);
-    this.mesh.material.map = this.tex; this.mesh.material.needsUpdate = true;
-    this.mesh.scale.set(this.w, this.w*this.H/W, 1);
-    this.draw();
-  }
-  draw(){
-    const { ctx, W, H, L, c } = this, pad = 60;
-    ctx.clearRect(0,0,W,H);
-    rr(ctx, 6,6,W-12,H-12, 40); ctx.fillStyle = '#FFF8EC'; ctx.fill();
-    ctx.lineWidth = 10; ctx.strokeStyle = c.color || ACCENT; ctx.stroke();
-    ctx.textBaseline = 'top'; ctx.textAlign = 'left';
-    if (c.tag){
-      ctx.font = `700 36px ${FONT}`; const tw = ctx.measureText(c.tag).width + 44;
-      rr(ctx, pad, L.tagY, tw, 54, 27); ctx.fillStyle = c.color || ACCENT; ctx.fill();
-      ctx.fillStyle = '#fff'; ctx.fillText(c.tag, pad+22, L.tagY+7);
-    }
-    ctx.fillStyle = '#3A3226'; ctx.font = `700 60px ${FONT}`;
-    L.title.forEach((l,i) => ctx.fillText(l, pad, L.titleY + i*76));
-    ctx.fillStyle = '#4a4036'; ctx.font = `500 42px ${FONT}`;
-    L.body.forEach((l,i) => ctx.fillText(l, pad, L.bodyY + i*62));
-    ctx.font = `700 40px ${FONT}`;
-    L.btns.forEach((r,i) => {
-      const hv = i === this.hover;
-      rr(ctx, r.x, r.y, r.w, r.h, 22);
-      ctx.fillStyle = hv ? (c.color || ACCENT) : '#EEF6F4'; ctx.fill();
-      ctx.lineWidth = 5; ctx.strokeStyle = c.color || ACCENT; ctx.stroke();
-      ctx.fillStyle = hv ? '#fff' : '#2f4f4a';
-      r.lines.forEach((l,j) => ctx.fillText(l, r.x+32, r.y+23+j*54));
-    });
-    this.tex.needsUpdate = true;
-  }
-  idx(uv){
-    const x = uv.x*this.W, y = (1-uv.y)*this.H;
-    return this.L.btns.findIndex(r => x>=r.x && x<=r.x+r.w && y>=r.y && y<=r.y+r.h);
-  }
-  setHover(uv){ const i = uv ? this.idx(uv) : -1; if (i !== this.hover){ this.hover = i; this.draw(); } }
-  click(uv){ const i = this.idx(uv); if (i >= 0){ const b = this.L.btns[i].b; b.onClick && b.onClick(); } }
-}
-const panel = new Panel();
-scene.add(panel.mesh);
-function showPanel(c, dist=1.5){
-  panel.set(c);
-  placePanel(dist);
-  panel.mesh.visible = true;
-}
-function placePanel(dist=1.5){
-  const cp = camera.getWorldPosition(V());
-  const dir = new THREE.Vector3(0,0,-1).applyQuaternion(camera.getWorldQuaternion(new THREE.Quaternion()));
-  dir.y = 0; if (dir.lengthSq() < 1e-4) dir.set(0,0,-1); dir.normalize();
-  const h = panel.mesh.scale.y;
-  panel.mesh.position.set(cp.x + dir.x*dist, Math.max(cp.y - 0.05, h/2 + 0.3), cp.z + dir.z*dist);
-  panel.mesh.lookAt(cp.x, panel.mesh.position.y, cp.z);
-}
-function hidePanel(){ panel.mesh.visible = false; }
-
 /* ======================== 人物 ======================== */
 function makePerson({ name=null, shirt='#4a90d9', pants='#34495e', hair='#2b1d14', skin='#f1c7a5', h=1.35, sit=false }={}){
   const g = new THREE.Group(); const s = h/1.35;
@@ -332,10 +422,13 @@ function makePerson({ name=null, shirt='#4a90d9', pants='#34495e', hair='#2b1d14
   box(armR, 0.08*s,0.4*s,0.09*s, shirt, 0,-0.2*s,0);
   const head = new THREE.Mesh(new THREE.SphereGeometry(0.135*s, 16, 12), mat(skin));
   head.position.set(0, hip+0.6*s, 0); body.add(head);
-  const hairM = new THREE.Mesh(new THREE.SphereGeometry(0.145*s, 16, 8, 0, Math.PI*2, 0, Math.PI*0.55), mat(hair));
-  hairM.position.copy(head.position); hairM.position.y += 0.01*s; hairM.position.z -= 0.012*s; body.add(hairM);
-  box(body, 0.03*s,0.04*s,0.02*s, '#222', -0.05*s, hip+0.62*s, 0.125*s);
-  box(body, 0.03*s,0.04*s,0.02*s, '#222',  0.05*s, hip+0.62*s, 0.125*s);
+  const hairM = new THREE.Mesh(new THREE.SphereGeometry(0.145*s, 16, 8, 0, Math.PI*2, 0, Math.PI*0.36), mat(hair));
+  hairM.position.copy(head.position); hairM.position.y += 0.012*s; hairM.position.z -= 0.012*s; body.add(hairM);
+  const back = new THREE.Mesh(new THREE.SphereGeometry(0.143*s, 16, 8, Math.PI*0.6, Math.PI*0.8, 0, Math.PI*0.62), mat(hair));
+  back.position.copy(hairM.position); back.rotation.y = Math.PI; body.add(back);
+  box(body, 0.03*s,0.045*s,0.02*s, '#222', -0.05*s, hip+0.6*s, 0.128*s);
+  box(body, 0.03*s,0.045*s,0.02*s, '#222',  0.05*s, hip+0.6*s, 0.128*s);
+  box(body, 0.06*s,0.015*s,0.02*s, '#b5524b', 0, hip+0.53*s, 0.125*s);
   const top = hip + 0.8*s;
   if (name){ const lb = makeLabel(name, { h:0.14 }); lb.position.y = top + 0.12; g.add(lb); }
   g.userData = { body, armL, armR, head, top, phase: Math.random()*6, wave:false, bubble:null, name };
@@ -414,13 +507,157 @@ function addGrab(w, mesh, grab){
   if (grab.tag){ const lb = makeLabel(grab.tag, { h:0.09, bg:'rgba(255,209,102,0.95)' }); lb.position.set(0, 0.25/mesh.scale.y, 0); lb.scale.divide(mesh.scale); mesh.add(lb); mesh.userData.tagLabel = lb; }
 }
 
-/* ======================== 中庭（大廳） ======================== */
-const lerpC = (a,b,t) => new THREE.Color(a).lerp(new THREE.Color(b), t);
+
+/* ======================== 類型與狀態 ======================== */
+const TYPES = {
+  hit:   { name:'動手／衝動行為', calm:-2, clear:-1 },
+  insult:{ name:'說話帶刺',       calm:-1, clear: 0 },
+  hold:  { name:'先忍下來',       calm: 1, clear:-1 },
+  adult: { name:'找大人幫忙',     calm: 1, clear: 1 },
+  ask:   { name:'先問清楚',       calm: 2, clear: 1 },
+  talk:  { name:'好好講出來',     calm: 2, clear: 2 }
+};
+const PLACE = { classroom:'教室', corridor:'走廊', playground:'操場', anqin:'安親班' };
+const ROUND = 6, LOCK_MS = 3000;
+const state = { round:[], idx:0, log:[], seen:[], finished:false };
+const shuffle = a => { a = a.slice(); for (let i=a.length-1;i>0;i--){ const j = Math.random()*(i+1)|0; [a[i],a[j]] = [a[j],a[i]]; } return a; };
+function pickRound(){
+  let pool = BANK.filter(s => !state.seen.includes(s.id));
+  if (pool.length < ROUND){ state.seen = []; pool = BANK.slice(); }
+  const picks = shuffle(pool).slice(0, ROUND);
+  picks.forEach(s => state.seen.push(s.id));
+  return picks.map(sc => ({ sc, intent: Math.random() < 0.5 ? 'acc' : 'int', opts: shuffle(sc.o) }));
+}
+
+/* ======================== 面板（情境卡＋深呼吸鎖） ======================== */
+class Panel {
+  constructor(w=1.35){
+    this.w = w; this.W = 1024; this.H = 400;
+    this.canvas = document.createElement('canvas'); this.ctx = this.canvas.getContext('2d');
+    this.tex = null;
+    this.mesh = new THREE.Mesh(new THREE.PlaneGeometry(1,1), new THREE.MeshBasicMaterial({ transparent:true, depthWrite:false, depthTest:false }));
+    this.mesh.userData.kind = 'panel'; this.mesh.userData.panel = this;
+    this.mesh.renderOrder = 900; this.mesh.visible = false;
+    this.hover = -1; this.lockEnd = 0; this.lastDraw = 0;
+  }
+  locked(){ return performance.now() < this.lockEnd; }
+  set(c){
+    this.c = c; this.hover = -1;
+    this.lockEnd = c.lockMs ? performance.now() + c.lockMs : 0;
+    this.wasLocked = !!c.lockMs;
+    const ctx = this.ctx, W = this.W, pad = 60, inner = W - pad*2;
+    let y = pad;
+    const L = { title:[], body:[], note:[], btns:[], bars:[] };
+    if (c.tag){ L.tagY = y; y += 70; }
+    if (c.title){ ctx.font = `700 60px ${FONT}`; L.title = wrap(ctx, c.title, inner); L.titleY = y; y += L.title.length*76 + 14; }
+    if (c.body){ ctx.font = `500 42px ${FONT}`; L.body = wrap(ctx, c.body, inner); L.bodyY = y; y += L.body.length*62; }
+    if (c.clue){ ctx.font = `700 40px ${FONT}`; L.clue = wrap(ctx, '你注意到：' + c.clue, inner - 40); y += 24; L.clueY = y; y += L.clue.length*58 + 36; }
+    if (c.bars){ y += 20; L.barsY = y; y += c.bars.length*86; }
+    if (c.note){ ctx.font = `500 36px ${FONT}`; L.note = wrap(ctx, c.note, inner); y += 16; L.noteY = y; y += L.note.length*54; }
+    if (c.lockMs){ y += 24; L.breathY = y; y += 150; }
+    y += 30;
+    ctx.font = `700 40px ${FONT}`;
+    (c.buttons||[]).forEach(b => {
+      const lines = wrap(ctx, b.label, inner - 64);
+      const h = lines.length*54 + 46;
+      L.btns.push({ x:pad, y, w:inner, h, lines, b });
+      y += h + 22;
+    });
+    y += pad - 22;
+    this.L = L; this.H = Math.max(240, Math.round(y));
+    this.canvas.width = W; this.canvas.height = this.H;
+    if (this.tex) this.tex.dispose();
+    this.tex = canvasTex(this.canvas);
+    this.mesh.material.map = this.tex; this.mesh.material.needsUpdate = true;
+    this.mesh.scale.set(this.w, this.w*this.H/W, 1);
+    this.draw();
+  }
+  draw(){
+    const { ctx, W, H, L, c } = this, pad = 60, col = c.color || ACCENT;
+    const lock = this.locked();
+    this.lastDraw = performance.now();
+    ctx.clearRect(0,0,W,H);
+    rr(ctx, 6,6,W-12,H-12, 40); ctx.fillStyle = '#FFF8EC'; ctx.fill();
+    ctx.lineWidth = 10; ctx.strokeStyle = col; ctx.stroke();
+    ctx.textBaseline = 'top'; ctx.textAlign = 'left';
+    if (c.tag){
+      ctx.font = `700 36px ${FONT}`; const tw = ctx.measureText(c.tag).width + 44;
+      rr(ctx, pad, L.tagY, tw, 54, 27); ctx.fillStyle = col; ctx.fill();
+      ctx.fillStyle = '#fff'; ctx.fillText(c.tag, pad+22, L.tagY+7);
+    }
+    ctx.fillStyle = '#3A3226'; ctx.font = `700 60px ${FONT}`;
+    L.title.forEach((l,i) => ctx.fillText(l, pad, L.titleY + i*76));
+    ctx.fillStyle = '#4a4036'; ctx.font = `500 42px ${FONT}`;
+    L.body.forEach((l,i) => ctx.fillText(l, pad, L.bodyY + i*62));
+    if (L.clue){
+      const h = L.clue.length*58 + 28;
+      rr(ctx, pad, L.clueY - 14, W - pad*2, h, 18); ctx.fillStyle = '#FFF0C2'; ctx.fill();
+      ctx.fillStyle = '#6b4e00'; ctx.font = `700 40px ${FONT}`;
+      L.clue.forEach((l,i) => ctx.fillText(l, pad + 20, L.clueY + i*58));
+    }
+    if (c.bars){
+      c.bars.forEach((b,i) => {
+        const y = L.barsY + i*86;
+        ctx.fillStyle = '#3A3226'; ctx.font = `700 42px ${FONT}`; ctx.fillText(b.label, pad, y + 8);
+        const x0 = pad + 170, x1 = W - pad - 100, bw = x1 - x0;
+        rr(ctx, x0, y + 10, bw, 44, 22); ctx.fillStyle = '#E6E1D8'; ctx.fill();
+        rr(ctx, x0, y + 10, Math.max(44, bw*b.value/100), 44, 22); ctx.fillStyle = b.color; ctx.fill();
+        ctx.fillStyle = '#3A3226'; ctx.textAlign = 'right'; ctx.fillText(String(b.value), W - pad, y + 8); ctx.textAlign = 'left';
+      });
+    }
+    if (L.note.length){ ctx.fillStyle = '#6b5f52'; ctx.font = `500 36px ${FONT}`; L.note.forEach((l,i) => ctx.fillText(l, pad, L.noteY + i*54)); }
+    if (c.lockMs){
+      const y = L.breathY, left = Math.max(0, this.lockEnd - performance.now());
+      const k = 1 - left / c.lockMs;
+      const inhale = k < 0.5, r = lock ? 28 + 34*Math.sin(Math.min(k,1)*Math.PI) : 40;
+      ctx.beginPath(); ctx.arc(pad + 70, y + 75, 66, 0, Math.PI*2); ctx.fillStyle = '#E8F4F1'; ctx.fill();
+      ctx.beginPath(); ctx.arc(pad + 70, y + 75, r, 0, Math.PI*2); ctx.fillStyle = lock ? '#7cc7bd' : ACCENT; ctx.fill();
+      ctx.font = `700 46px ${FONT}`; ctx.fillStyle = '#2f4f4a';
+      ctx.fillText(lock ? (inhale ? '先吸一口氣……' : '慢慢吐氣……') : '好，現在選一個', pad + 170, y + 30);
+      ctx.font = `500 34px ${FONT}`; ctx.fillStyle = '#6b5f52';
+      ctx.fillText(lock ? `${Math.ceil(left/1000)} 秒後可以選` : '你真的會做的那一個', pad + 170, y + 92);
+    }
+    ctx.font = `700 40px ${FONT}`;
+    L.btns.forEach((r,i) => {
+      const hv = !lock && i === this.hover;
+      rr(ctx, r.x, r.y, r.w, r.h, 22);
+      ctx.fillStyle = lock ? '#ECECEC' : hv ? col : '#EEF6F4'; ctx.fill();
+      ctx.lineWidth = 5; ctx.strokeStyle = lock ? '#C8C8C8' : col; ctx.stroke();
+      ctx.fillStyle = lock ? '#A8A8A8' : hv ? '#fff' : '#2f4f4a';
+      r.lines.forEach((l,j) => ctx.fillText(l, r.x+32, r.y+23+j*54));
+    });
+    this.tex.needsUpdate = true;
+  }
+  tick(){
+    if (!this.mesh.visible || !this.wasLocked) return;
+    if (this.locked()){ if (performance.now() - this.lastDraw > 90) this.draw(); }
+    else { this.wasLocked = false; this.draw(); }
+  }
+  idx(uv){
+    const x = uv.x*this.W, y = (1-uv.y)*this.H;
+    return this.L.btns.findIndex(r => x>=r.x && x<=r.x+r.w && y>=r.y && y<=r.y+r.h);
+  }
+  setHover(uv){ const i = uv && !this.locked() ? this.idx(uv) : -1; if (i !== this.hover){ this.hover = i; this.draw(); } }
+  click(uv){ if (this.locked()) return; const i = this.idx(uv); if (i >= 0){ const b = this.L.btns[i].b; b.onClick && b.onClick(); } }
+}
+const panel = new Panel();
+scene.add(panel.mesh);
+let panelAng = 0;
+function showPanel(c, ang=0){ panelAng = ang; panel.set(c); placePanel(); panel.mesh.visible = true; }
+function placePanel(){
+  const dist = 1.6;
+  const cp = camera.getWorldPosition(V());
+  const dir = new THREE.Vector3(0,0,-1).applyQuaternion(camera.getWorldQuaternion(new THREE.Quaternion()));
+  dir.y = 0; if (dir.lengthSq() < 1e-4) dir.set(0,0,-1); dir.normalize(); dir.applyAxisAngle(UP, -panelAng);
+  const h = panel.mesh.scale.y;
+  panel.mesh.position.set(cp.x + dir.x*dist, Math.max(cp.y - 0.1, h/2 + 0.25), cp.z + dir.z*dist);
+  panel.mesh.lookAt(cp.x, panel.mesh.position.y, cp.z);
+}
+function hidePanel(){ panel.mesh.visible = false; }
+
+/* ======================== 場景：中庭 ======================== */
 function buildHub(){
-  const allDone = ORDER.every(k => state.done[k]);
-  const t = THREE.MathUtils.clamp((state.warmth + 4)/12, 0, 1);
-  const sky = allDone ? lerpC('#8e98a3', '#ffb787', t) : lerpC('#a9b3bc', '#8fd3f2', Math.max(t, 0.45));
-  const w = newWorld({ sky, spawn:{x:0,z:6,rot:0}, bounds:[-16,16,-12,14] });
+  const w = newWorld({ sky: state.finished ? '#ffb787' : '#8fd3f2', spawn:{x:0,z:4,rot:0}, bounds:[-16,16,-12,14] });
   const g = w.group;
   const fl = new THREE.Mesh(new THREE.PlaneGeometry(34, 30), mat('#d9d1bf'));
   fl.rotation.x = -Math.PI/2; fl.position.z = 1; fl.userData.kind = 'floor'; g.add(fl); w.floors.push(fl);
@@ -428,7 +665,6 @@ function buildHub(){
     const gr = new THREE.Mesh(new THREE.PlaneGeometry(5,5), mat('#8fbf6a')); gr.rotation.x = -Math.PI/2; gr.position.set(x,0.01,z); g.add(gr);
     tree(g, x, z, 1);
   }
-  // 校舍
   const facade = (W,H) => textPlane(W, H, (ctx, cw, ch) => {
     ctx.fillStyle = '#f3e3c3'; ctx.fillRect(0,0,cw,ch);
     const rows = 3, cols = Math.round(W/1.6);
@@ -437,7 +673,7 @@ function buildHub(){
       for (let c=0;c<cols;c++){ ctx.fillStyle = '#9fd3e8'; ctx.fillRect(cw*(c+0.18)/cols, ch*(r+0.22)/rows, cw*0.64/cols, ch*0.5/rows); }
     }
   });
-  const back = box(g, 30,9,5, '#f3e3c3', 0,4.5,-15);
+  box(g, 30,9,5, '#f3e3c3', 0,4.5,-15);
   const f1 = facade(30,9); f1.position.set(0,4.5,-12.49); g.add(f1);
   for (const sx of [-1,1]){
     box(g, 5,9,22, '#f3e3c3', sx*17,4.5,-2);
@@ -447,189 +683,56 @@ function buildHub(){
   sign.position.set(0, 7.6, -12.45); g.add(sign);
   box(g, 0.1,8,0.1, '#cccccc', -5,4,-8);
   box(g, 1.2,0.8,0.02, '#e63946', -4.4,7.4,-8);
-  // 花（溫度越高越多）
-  const nFlowers = THREE.MathUtils.clamp(Math.round((state.warmth+1)*1.6), 0, 18);
-  const fc = ['#ff6b6b','#ffd166','#f78fb3','#ffffff','#ff9f43'];
-  for (let i=0;i<nFlowers;i++){
-    const a = i*2.4, r = 6 + (i%3)*1.6;
-    const x = Math.cos(a)*(r+2), z = 7 + Math.sin(a)*r*0.6;
-    for (let k=0;k<5;k++){
-      const f = new THREE.Mesh(new THREE.SphereGeometry(0.09, 8, 6), mat(fc[(i+k)%fc.length]));
-      f.position.set(x + Math.cos(k*1.3)*0.25, 0.25 + (k%2)*0.08, z + Math.sin(k*1.3)*0.25); g.add(f);
-      box(g, 0.02,0.25,0.02, '#4f9a5a', f.position.x, 0.12, f.position.z);
-    }
-  }
-  // 四扇門
-  const angles = [-39,-13,13,39];
-  const portals = [];
-  ORDER.forEach((id, i) => {
-    const a = THREE.MathUtils.degToRad(angles[i]);
-    const p = new THREE.Group(); p.position.set(Math.sin(a)*6.5, 0, 6 - Math.cos(a)*6.5); faceTo(p, 0, 6); g.add(p);
-    const col = state.done[id] ? '#a8a8a8' : SC[id].color;
-    box(p, 0.18,2.5,0.18, col, -0.8,1.25,0); box(p, 0.18,2.5,0.18, col, 0.8,1.25,0); box(p, 1.78,0.2,0.18, col, 0,2.55,0);
-    const inner = new THREE.Mesh(new THREE.PlaneGeometry(1.42, 2.4),
-      new THREE.MeshBasicMaterial({ color: state.done[id] ? '#d8d8d8' : SC[id].color, transparent:true, opacity:0.55, side:THREE.DoubleSide }));
-    inner.position.y = 1.2; p.add(inner);
-    const lb = makeLabel(state.done[id] ? `✓ ${SC[id].name}` : SC[id].name, { h:0.38, bg: state.done[id] ? 'rgba(230,230,230,0.95)' : 'rgba(255,248,236,0.97)', border: col });
-    lb.position.y = 3.05; p.add(lb);
-    if (!state.done[id]){
-      inner.userData.kind = 'click';
-      inner.userData.onSelect = () => go(id);
-      w.interactive.push(inner);
-    }
-    portals.push(inner);
-  });
-  w.update = (dt, t) => { portals.forEach((m,i) => { if (m.userData.kind) m.material.opacity = 0.45 + Math.sin(t*2.5 + i)*0.15; }); };
-  w.onEnter = () => {
-    if (allDone) showEnding();
-    else if (!state.started){ state.started = true; showPanel({ ...UI.welcome, buttons:[{ label:'出發！', onClick: hidePanel }] }); }
-  };
+  w.onEnter = () => state.finished ? showResult() : showWelcome();
   return w;
 }
-function tempNow(){ return 20 + state.warmth*2; }
-function showEnding(){
-  const T = tempNow();
-  const lines = ORDER.map(k => `・${SC[k].name}：${(state.log.find(l => l.id===k)||{}).short}`).join('\n');
-  const feel = T >= 30 ? '今天的校園暖暖的。' : T >= 23 ? '有些地方變暖了，有些地方還有點冷。' : '今天的校園有點涼。';
-  showPanel({ tag:'放學', title:'放學鐘響了', color:'#E76F51',
-    body:`你今天的選擇：\n${lines}\n\n早上 20°C，放學時 ${T}°C。${feel}`,
-    buttons:[{ label:'想一想', onClick: () => showPanel({ tag:'放學', title:'想一想', color:'#E76F51',
-      body:'1. 今天哪一個選擇最難決定？當下是什麼讓你猶豫？\n\n2. 如果你是小恩，今天哪一刻你會記得最久？\n\n3. 有沒有哪一次，你心裡想做的跟你選的不一樣？',
-      buttons:[{ label:'再玩一次', onClick: resetGame }] }) }] });
-}
-function resetGame(){ state.warmth = 0; state.done = {}; state.log = []; state.started = false; go('hub', true); }
 
-function finishScene(id, opt, extra){
-  if (state.done[id]) return;
-  state.done[id] = true; state.warmth += opt.d;
-  state.log.push({ id, short: opt.short, d: opt.d });
-  showPanel({ tag: SC[id].name, title:'後來……', color: SC[id].color, body: opt.result,
-    buttons:[{ label:'回中庭', onClick: () => go('hub') }] });
-  extra && extra();
-}
-function choicePanel(id, c, after){
-  const s = SC[id];
-  showPanel({ tag: c.speaker ? `${s.name}｜${c.speaker}` : s.name, title: c.title || '你會怎麼做？', color: s.color, body: c.body,
-    buttons: s.options.map(o => ({ label:o.label, onClick: () => after(o) })) });
-}
-
-/* ======================== 教室 ======================== */
+/* ======================== 場景：教室 ======================== */
 function buildClassroom(){
-  const id = 'classroom', s = SC[id];
-  const w = newWorld({ sky:'#dfe9ef', spawn:{x:0,z:3.8,rot:0} });
+  const w = newWorld({ sky:'#dfe9ef', spawn:{x:0.2,z:2.6,rot:0} });
   const g = w.group;
   room(w, 9, 10, 3.2, '#c8a97e', '#f3ede1');
   const bb = textPlane(3.8, 1.25, (ctx,cw,ch) => {
     ctx.fillStyle = '#2f5d4a'; ctx.fillRect(0,0,cw,ch); ctx.strokeStyle='#8b6a45'; ctx.lineWidth=24; ctx.strokeRect(0,0,cw,ch);
-    ctx.fillStyle = '#f4f1e8'; ctx.font = `700 ${ch*0.17}px ${FONT}`; ctx.textBaseline='top';
-    ctx.fillText('自然課：電池與燈泡', 50, 40); ctx.font = `500 ${ch*0.13}px ${FONT}`;
-    ctx.fillText('★ 四人一組，自己找組員', 50, ch*0.42); ctx.fillText('★ 每組一盒實驗器材', 50, ch*0.64);
+    ctx.fillStyle = '#f4f1e8'; ctx.font = `700 ${ch*0.16}px ${FONT}`; ctx.textBaseline='top';
+    ctx.fillText('今日功課', 50, 40); ctx.font = `500 ${ch*0.13}px ${FONT}`;
+    ctx.fillText('1. 數學習作 p.32', 50, ch*0.40); ctx.fillText('2. 國語圈詞 第五課', 50, ch*0.62);
   });
   bb.position.set(0, 1.75, -4.93); g.add(bb);
   for (const z of [-2.5, 0, 2.5]) windowPane(g, -4.43, 1.7, z, 1.6, 1.3, Math.PI/2);
-  box(g, 0.9,2.1,0.05, '#9c6b3f', 4.42, 1.05, 3.6).rotation.y = Math.PI/2;
-  // 講桌
+  box(g, 0.05,2.1,0.9, '#9c6b3f', 4.42, 1.05, 3.6);
   box(g, 1.4,0.82,0.65, '#8d6e63', -2.4,0.41,-3.9);
-  const teacher = makePerson({ name:'老師', shirt:'#6d8b74', pants:'#3d3d3d', h:1.6 }); teacher.position.set(-1.2,0,-4.2); faceTo(teacher, 0, 0); g.add(teacher); w.people.push(teacher);
-  // 組桌
-  const groupTable = (tx, tz) => { box(g, 1.3,0.05,0.8, '#c99a6b', tx,0.72,tz); for (const sx of [-0.6,0.6]) for (const sz of [-0.35,0.35]) box(g, 0.05,0.72,0.05, '#7a8a8f', tx+sx,0.36,tz+sz); };
-  const seat = (tx,tz,dx,dz,opts) => { const p = makePerson({ sit:true, ...opts }); p.position.set(tx+dx, 0, tz+dz); faceTo(p, tx, tz); chair(g, tx+dx*1.12, tz+dz*1.12, p.rotation.y); g.add(p); w.people.push(p); return p; };
-  const ours = { x:1.9, z:-1.2 };
-  groupTable(ours.x, ours.z);
-  const azhe = seat(ours.x, ours.z, -0.75, 0, { name:'阿哲', shirt:'#3a86ff' });
-  const pinyan = seat(ours.x, ours.z, 0.75, 0, { name:'品妍', shirt:'#ff70a6', hair:'#3b2416' });
-  chair(g, ours.x, ours.z+0.62, Math.PI); chair(g, ours.x, ours.z-0.62, 0);
-  groupTable(-1.9, -1.2);
-  seat(-1.9,-1.2,-0.75,0,{ name:'宇辰', shirt:'#ffbe0b' }); seat(-1.9,-1.2,0.75,0,{ shirt:'#8ac926' }); seat(-1.9,-1.2,0,-0.6,{ shirt:'#fb5607' }); seat(-1.9,-1.2,0,0.6,{ shirt:'#9b5de5', hair:'#4a2c1a' });
-  groupTable(-1.9, 1.6);
-  seat(-1.9,1.6,-0.75,0,{ shirt:'#00bbf9' }); seat(-1.9,1.6,0.75,0,{ shirt:'#f15bb5', hair:'#3b2416' }); seat(-1.9,1.6,0,-0.6,{ shirt:'#adb5bd' });
-  // 小恩
-  desk(g, 3.0, 2.2, 0); chair(g, 3.0, 2.75, Math.PI);
-  const xiaoen = makePerson({ name:'小恩', shirt:'#90a4ae', sit:true }); xiaoen.position.set(3.0, 0, 2.62); xiaoen.rotation.y = Math.PI; g.add(xiaoen); w.people.push(xiaoen);
-  xiaoen.userData.lookDown = true;
-  box(g, 0.2,0.05,0.07, '#e9c46a', 3.0, 0.75, 2.2);
-  // 器材盒
-  const kit = box(g, 0.36,0.18,0.26, '#3d8bfd', -2.4, 0.91, -3.9);
-  const tpos = new THREE.Vector3(ours.x, 0.84, ours.z);
-  const ring = targetRing(g, tpos); ring.visible = true; ring.position.y = 0.76;
-  addGrab(w, kit, { tag:'實驗器材盒', target:{ pos:tpos, r:0.9 }, restY:0.09, ring,
-    onDeliver: () => { ring.visible = false; say(azhe, '我們找宇辰啦！');
-      setTimeout(() => choicePanel(id, s.dialog, opt => {
-        say(azhe, null);
-        finishScene(id, opt, () => {
-          if (opt.d > 0){ xiaoen.userData.lookDown = false; xiaoen.userData.head.rotation.x = 0;
-            tween(xiaoen, new THREE.Vector3(ours.x, 0, ours.z - 0.55), 1.6, () => faceTo(xiaoen, ours.x, ours.z)); faceTo(xiaoen, ours.x, ours.z - 0.55); }
-          if (opt.short.startsWith('直接')) say(azhe, '……', '#dddddd');
-        });
-      }), 500); } });
-  w.onEnter = () => showPanel({ ...s.intro, color:s.color, body: s.intro.body + '\n\n▶ ' + s.task, buttons:[{ label:'開始', onClick: hidePanel }] });
+  const cols = ['#00bbf9','#f15bb5','#fb5607','#9b5de5','#8ac926','#adb5bd'];
+  let k = 0;
+  for (const z of [-2.4, -0.8, 0.8]) for (const x of [-3, -1.4, 1.8, 3.4]){
+    desk(g, x, z, 0); chair(g, x, z + 0.55, Math.PI);
+    if ((k++ % 3) === 0){ const p = makePerson({ sit:true, shirt: cols[k % cols.length] }); p.position.set(x, 0, z + 0.42); p.rotation.y = Math.PI; g.add(p); w.people.push(p); }
+  }
+  desk(g, 0.2, 1.9, 0);
   return w;
 }
 
-/* ======================== 走廊 ======================== */
+/* ======================== 場景：走廊 ======================== */
 function buildCorridor(){
-  const id = 'corridor', s = SC[id];
-  const w = newWorld({ sky:'#e6ecef', spawn:{x:0,z:8.5,rot:0} });
+  const w = newWorld({ sky:'#e6ecef', spawn:{x:0,z:5,rot:0} });
   const g = w.group;
   room(w, 4.2, 24, 3.2, '#b9c2c7', '#f1ece2');
   for (let z = -10; z <= 10; z += 2.6) windowPane(g, -2.03, 1.75, z, 1.8, 1.2, Math.PI/2);
   for (let z = -10; z <= 10; z += 2.6) box(g, 0.35,0.95,2.3, '#e9a96a', -1.88, 0.48, z);
-  const classes = ['五年一班','五年二班','五年三班','四年一班'];
-  classes.forEach((n,i) => {
+  ['四年一班','四年二班','四年三班','四年四班'].forEach((n,i) => {
     const z = 7 - i*5;
-    const d = box(g, 0.05,2.1,1.0, '#9c6b3f', 2.06, 1.05, z);
+    box(g, 0.05,2.1,1.0, '#9c6b3f', 2.06, 1.05, z);
     const pl = textPlane(0.9, 0.28, (ctx,cw,ch) => { ctx.fillStyle='#fff'; ctx.fillRect(0,0,cw,ch); ctx.fillStyle='#333'; ctx.font=`700 ${ch*0.6}px ${FONT}`; ctx.textAlign='center'; ctx.textBaseline='middle'; ctx.fillText(n, cw/2, ch/2+3); });
     pl.position.set(2.03, 2.4, z); pl.rotation.y = -Math.PI/2; g.add(pl);
   });
-  // 樓梯口
-  for (let i=0;i<6;i++) box(g, 2.2, 0.18*(i+1), 0.32, '#a0a8ad', 0.6, 0.09*(i+1), -11.8 + i*0.32 - 0);
-  const pinyan = makePerson({ name:'品妍', shirt:'#ff70a6', hair:'#3b2416' }); pinyan.position.set(-0.9, 0, -10.6); faceTo(pinyan, 0, 8); g.add(pinyan); w.people.push(pinyan);
-  pinyan.userData.wave = true; say(pinyan, '快點啦！');
-  // 學弟與推車
-  const junior = makePerson({ name:'學弟', shirt:'#06d6a0', h:1.2 }); junior.position.set(0.7, 0, 2.6); faceTo(junior, 0.4, 3.6); g.add(junior); w.people.push(junior);
-  junior.userData.lookDown = true;
-  const cart = new THREE.Group(); cart.position.set(1.45, 0, 3.4); g.add(cart);
-  box(cart, 0.6,0.06,0.45, '#607d8b', 0,0.5,0); box(cart, 0.6,0.25,0.04, '#607d8b', 0,0.65,-0.21); box(cart, 0.6,0.25,0.04, '#607d8b', 0,0.65,0.21);
-  for (const sx of [-0.25,0.25]) for (const sz of [-0.18,0.18]) box(cart, 0.04,0.5,0.04, '#888', sx,0.25,sz);
-  box(cart, 0.4,0.15,0.3, '#ffd6a5', 0, 0.6, 0);
-  // 笑的人
-  const l1 = makePerson({ shirt:'#ef476f' }); l1.position.set(-1.45, 0, 4.4); faceTo(l1, 0.7, 2.6); g.add(l1);
-  const l2 = makePerson({ shirt:'#118ab2', hair:'#4a2c1a' }); l2.position.set(-1.5, 0, 3.7); faceTo(l2, 0.7, 2.6); g.add(l2);
-  w.people.push(l1, l2); say(l1, '哈哈哈', '#ffffff');
-  // 散落的簿子
-  const bookColors = ['#4cc9f0','#f72585','#b5179e','#7209b7','#4361ee','#ffbe0b','#fb5607'];
-  for (let i=0;i<9;i++){ const b = box(g, 0.21,0.02,0.29, bookColors[i%7], -0.4 + Math.random()*1.6, 0.011, 1.8 + Math.random()*1.8); b.rotation.y = Math.random()*3; }
-  const tpos = new THREE.Vector3(1.45, 0.62, 3.4);
-  const ring = targetRing(g, new THREE.Vector3(1.45,0,3.4)); ring.visible = false;
-  const notebooks = [];
-  let chosen = null, delivered = 0;
-  [[-0.6,1.6],[0.3,4.2],[1.2,1.9]].forEach(([x,z],i) => {
-    const b = box(g, 0.21,0.025,0.29, bookColors[i+2], x, 0.013, z);
-    notebooks.push(b);
-  });
-  const startTask = () => {
-    ring.visible = true;
-    notebooks.forEach((b,i) => addGrab(w, b, { tag:'作業簿', target:{ pos:tpos, r:0.75 }, restY:0.013, ring, stackY:0.03*i,
-      onDeliver: () => { delivered++; if (delivered === 3){ ring.visible = false; junior.userData.lookDown = false; say(junior, '謝謝……', '#ffffff');
-        setTimeout(() => finishScene(id, chosen), 600); } } }));
-  };
-  w.onEnter = () => choicePanel(id, { speaker:null, title: s.intro.title, body: s.intro.body }, opt => {
-    chosen = opt;
-    if (opt.help){
-      if (opt.callOut){ say(l1, '又不是我撞的', '#ffffff'); tween(l2, new THREE.Vector3(-0.3, 0, 3.4), 1.5); }
-      say(pinyan, null); pinyan.userData.wave = false; pinyan.userData.armR.rotation.z = 0;
-      showPanel({ tag:s.name, title:'撿作業簿', color:s.color, body: s.task, buttons:[{ label:'好', onClick: () => { hidePanel(); startTask(); } }] });
-    } else {
-      finishScene(id, opt);
-    }
-  });
+  for (let i=0;i<6;i++) box(g, 2.2, 0.18*(i+1), 0.32, '#a0a8ad', 0.6, 0.09*(i+1), -11.8 + i*0.32);
+  [[ -1.2,-4,'#ef476f'],[1.3,-6.5,'#118ab2'],[-0.8,-8,'#06d6a0']].forEach(([x,z,c]) => { const p = makePerson({ shirt:c }); p.position.set(x,0,z); faceTo(p, 0, 5); g.add(p); w.people.push(p); });
   return w;
 }
 
-/* ======================== 操場 ======================== */
+/* ======================== 場景：操場 ======================== */
 function buildPlayground(){
-  const id = 'playground', s = SC[id];
-  const w = newWorld({ sky:'#8fd3f2', spawn:{x:0,z:4.5,rot:0}, bounds:[-22,22,-22,22] });
+  const w = newWorld({ sky:'#8fd3f2', spawn:{x:0,z:4,rot:0}, bounds:[-22,22,-22,22] });
   w.fog = new THREE.Fog('#8fd3f2', 30, 70);
   const g = w.group;
   const grass = new THREE.Mesh(new THREE.PlaneGeometry(60, 60), mat('#79b85a'));
@@ -642,111 +745,140 @@ function buildPlayground(){
   }
   for (let i=0;i<14;i++){ const a = i/14*Math.PI*2; tree(g, Math.cos(a)*24, Math.sin(a)*24, 1.2); }
   box(g, 40,10,4, '#f3e3c3', 0,5,-30);
-  box(g, 0.15,3,0.15, '#888', 8,1.5,-6); box(g, 1.2,0.8,0.05, '#fff', 8,3.2,-5.9);
-  const flag = box(g, 0.05,0.05,0.05, '#fff', 0,0,0); flag.visible = false;
-  // 人物
-  const xiaoen = makePerson({ name:'小恩', shirt:'#ffffff', pants:'#264653' }); xiaoen.position.set(0.3, 0, -0.2); g.add(xiaoen); xiaoen.userData.lookDown = true;
-  const senior = makePerson({ name:'宇翔學長', shirt:'#ffffff', pants:'#264653', h:1.55 }); senior.position.set(-1.3, 0, -0.9); faceTo(senior, 0.3, -0.2); g.add(senior);
-  senior.userData.armsCross = true; say(senior, '都是他啦！');
-  faceTo(xiaoen, -1.3, -0.9);
-  const m1 = makePerson({ shirt:'#ffffff', pants:'#264653', hair:'#3b2416' }); m1.position.set(1.7, 0, -1.3); faceTo(m1, 0.3, -0.2); g.add(m1);
-  const m2 = makePerson({ shirt:'#ffffff', pants:'#264653' }); m2.position.set(-0.3, 0, -2.0); faceTo(m2, 0.3, -0.2); g.add(m2);
-  const pe = makePerson({ name:'體育老師', shirt:'#264653', pants:'#222', h:1.65 }); pe.position.set(4.5, 0, -3); faceTo(pe, 0, 0); g.add(pe);
-  // 隔壁班在終點歡呼
-  for (let i=0;i<4;i++){ const o = makePerson({ shirt:'#ffd166', pants:'#555' }); o.position.set(-6 + i*0.7, 0, -6); o.userData.wave = true; g.add(o); w.people.push(o); }
-  w.people.push(xiaoen, senior, m1, m2, pe);
-  const baton = new THREE.Mesh(new THREE.CylinderGeometry(0.03,0.03,0.32,12), mat('#e63946'));
-  baton.position.set(0.9, 0.03, 0.5); baton.rotation.z = Math.PI/2; g.add(baton);
-  addGrab(w, baton, { tag:'接力棒', keep:true, restY:0.03,
-    onGrab: () => { say(senior, null); setTimeout(() => choicePanel(id, s.dialog, opt => finishScene(id, opt, () => {
-      if (opt.short.startsWith('找小恩')){ xiaoen.userData.lookDown = false; xiaoen.userData.head.rotation.x = 0; say(xiaoen, '好……', '#ffffff'); }
-      if (opt.short.startsWith('把棒子')){ tween(xiaoen, new THREE.Vector3(3, 0, -4), 3); }
-    })), 700); } });
-  w.onEnter = () => showPanel({ ...s.intro, color:s.color, body: s.intro.body + '\n\n▶ ' + s.task, buttons:[{ label:'開始', onClick: hidePanel }] });
+  // 鞦韆
+  box(g, 0.12,2.4,0.12, '#e76f51', -6,1.2,-3); box(g, 0.12,2.4,0.12, '#e76f51', -3,1.2,-3); box(g, 3.1,0.12,0.12, '#e76f51', -4.5,2.4,-3);
+  for (const x of [-5.3,-3.7]){ box(g, 0.03,1.8,0.03, '#888', x-0.2,1.5,-3); box(g, 0.03,1.8,0.03, '#888', x+0.2,1.5,-3); box(g, 0.5,0.05,0.25, '#264653', x,0.6,-3); }
+  // 沙坑
+  box(g, 4,0.15,3, '#e9d8a6', 5,0.075,-2.5);
+  // 籃球架
+  box(g, 0.15,3,0.15, '#888', 8,1.5,-9); box(g, 1.2,0.8,0.05, '#fff', 8,3.2,-8.9);
+  [[-4.6,-2.2,'#ffd166'],[5.5,-3.5,'#f15bb5'],[4,-2,'#00bbf9'],[-2,-8,'#8ac926']].forEach(([x,z,c]) => { const p = makePerson({ shirt:c }); p.position.set(x,0,z); faceTo(p, 0, 4); g.add(p); w.people.push(p); });
   return w;
 }
 
-/* ======================== 圖書室 ======================== */
-function buildLibrary(){
-  const id = 'library', s = SC[id];
-  const w = newWorld({ sky:'#e9e3d6', spawn:{x:-3.6,z:-2.3,rot:-Math.PI/2} });
+/* ======================== 場景：安親班 ======================== */
+function buildAnqin(){
+  const w = newWorld({ sky:'#efe6d6', spawn:{x:0,z:2.4,rot:0} });
   const g = w.group;
-  room(w, 12, 12, 3.4, '#a47551', '#efe6d4');
-  for (const x of [-3.5, 0, 3.5]) windowPane(g, x, 1.9, 5.93, 2.0, 1.2, Math.PI);
-  const shelfZ = [-3.6, -1.0, 1.6];
-  const books = new THREE.InstancedMesh(BOX, new THREE.MeshLambertMaterial(), 900);
-  const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), col = new THREE.Color();
-  const palette = ['#8d2f2f','#2f5d8d','#3f7d4f','#c9a227','#6d4c8d','#d9732c','#2c8d86','#b23a6e'];
-  let n = 0;
-  const gapX = 2.0, gapLevel = 2;
-  shelfZ.forEach((z, si) => {
-    const sg = new THREE.Group(); g.add(sg);
-    box(sg, 4.6, 0.05, 0.5, '#7b5634', 1.2, 2.02, z);
-    for (const x of [-1.1, 3.5]) box(sg, 0.05, 2.0, 0.5, '#7b5634', x, 1.0, z);
-    box(sg, 4.6, 2.0, 0.03, '#6a4a2c', 1.2, 1.0, z);
-    const levels = [0.05, 0.53, 1.01, 1.49];
-    levels.forEach((ly, li) => {
-      box(sg, 4.6, 0.04, 0.5, '#7b5634', 1.2, ly, z);
-      for (const side of [-1, 1]){
-        let x = -1.05;
-        while (x < 3.4 && n < 900){
-          const bw = 0.04 + Math.random()*0.04, bh = 0.28 + Math.random()*0.14;
-          if (si === 1 && li === gapLevel && side === -1 && Math.abs(x - gapX) < 0.12){ x += 0.24; continue; }
-          if (Math.random() < 0.06){ x += 0.1; continue; }
-          m4.compose(new THREE.Vector3(x + bw/2, ly + 0.02 + bh/2, z + side*0.12), q, new THREE.Vector3(bw, bh, 0.2));
-          books.setMatrixAt(n, m4); books.setColorAt(n, col.set(palette[(Math.random()*palette.length)|0])); n++;
-          x += bw + 0.004;
-        }
-      }
-    });
+  room(w, 8, 8, 3.0, '#d8c3a5', '#f5efe4');
+  const wb = textPlane(3.2, 1.2, (ctx,cw,ch) => {
+    ctx.fillStyle = '#ffffff'; ctx.fillRect(0,0,cw,ch); ctx.strokeStyle='#9aa5ad'; ctx.lineWidth=20; ctx.strokeRect(0,0,cw,ch);
+    ctx.fillStyle = '#2b59c3'; ctx.font = `700 ${ch*0.15}px ${FONT}`; ctx.textBaseline='top';
+    ctx.fillText('今日作業', 50, 40); ctx.fillStyle = '#333'; ctx.font = `500 ${ch*0.12}px ${FONT}`;
+    ctx.fillText('□ 學校功課　□ 數學講義 2 張', 50, ch*0.42); ctx.fillText('□ 寫完可以玩桌遊（30 分鐘）', 50, ch*0.64);
   });
-  books.count = n; g.add(books);
-  const rowLb = (t, z) => { const lb = makeLabel(t, { h:0.16 }); lb.position.set(-1.3, 2.35, z); g.add(lb); };
-  rowLb('第一排', shelfZ[0]); rowLb('第二排', shelfZ[1]); rowLb('第三排', shelfZ[2]);
-  // 櫃台與桌子
-  box(g, 2.0, 0.95, 0.7, '#8d6e63', -4.2, 0.48, -4.8);
-  const lib = makePerson({ name:'圖書老師', shirt:'#b5838d', pants:'#444', hair:'#3b2416', h:1.6 }); lib.position.set(-4.2, 0, -5.4); faceTo(lib, -4, 0); g.add(lib);
-  box(g, 1.8,0.05,1.0, '#c99a6b', -4.0,0.72,2.6); for (const sx of [-0.8,0.8]) for (const sz of [-0.4,0.4]) box(g, 0.05,0.72,0.05, '#7a8a8f', -4+sx,0.36,2.6+sz);
-  const reader = makePerson({ sit:true, shirt:'#90be6d' }); reader.position.set(-4.0, 0, 3.3); faceTo(reader, -4, 2.6); g.add(reader); chair(g, -4.0, 3.4, reader.rotation.y);
-  // 阿哲（第二排後面）、小恩（第三排後面）
-  const azhe = makePerson({ name:'阿哲', shirt:'#3a86ff' }); azhe.position.set(2.3, 0, 0.3); faceTo(azhe, 1.4, 0.3); g.add(azhe);
-  const mi = makePerson({ name:'小米', shirt:'#ffbe0b', hair:'#4a2c1a' }); mi.position.set(1.4, 0, 0.3); faceTo(mi, 2.3, 0.3); g.add(mi);
-  const xiaoen = makePerson({ name:'小恩', shirt:'#90a4ae' }); xiaoen.position.set(2.0, 0, 2.6); faceTo(xiaoen, 2.0, 1.6); g.add(xiaoen); xiaoen.userData.lookDown = true;
-  box(xiaoen, 0.22,0.28,0.04, '#2f5d8d', 0, 0.98, 0.2);
-  w.people.push(lib, reader, azhe, mi, xiaoen);
-  // 目標書
-  const target = box(g, 0.07, 0.34, 0.21, '#ffd166', gapX, 1.01 + 0.02 + 0.17, shelfZ[1] - 0.12, '#664400');
-  addGrab(w, target, { tag:'《昆蟲的家》', keep:true, restY:0.1,
-    onGrab: () => { say(azhe, '小恩超怪的……', '#ffffff'); say(mi, '對啊……', '#ffffff');
-      setTimeout(() => choicePanel(id, s.dialog, opt => finishScene(id, opt, () => {
-        say(mi, null);
-        if (opt.short.startsWith('提醒')){ say(azhe, '……', '#dddddd'); tween(xiaoen, new THREE.Vector3(-1.8, 0, 2.6), 2.5); }
-        else if (opt.short.startsWith('去找小恩')){ say(azhe, null); xiaoen.userData.lookDown = false; xiaoen.userData.head.rotation.x = 0; say(xiaoen, '好啊。', '#ffffff'); }
-        else say(azhe, null);
-      })), 900); } });
-  w.onEnter = () => showPanel({ ...s.intro, color:s.color, body: s.intro.body + '\n\n▶ ' + s.task, buttons:[{ label:'開始', onClick: hidePanel }] });
+  wb.position.set(0, 1.6, -3.93); g.add(wb);
+  const sign = textPlane(1.6, 0.4, (ctx,cw,ch) => { ctx.fillStyle='#f4a261'; ctx.fillRect(0,0,cw,ch); ctx.fillStyle='#fff'; ctx.font=`700 ${ch*0.55}px ${FONT}`; ctx.textAlign='center'; ctx.textBaseline='middle'; ctx.fillText('小太陽安親班', cw/2, ch/2+3); });
+  sign.position.set(-2.6, 2.5, -3.93); g.add(sign);
+  windowPane(g, 3.93, 1.7, -1, 2.0, 1.2, -Math.PI/2); windowPane(g, 3.93, 1.7, 1.8, 2.0, 1.2, -Math.PI/2);
+  // 長桌
+  for (const z of [-1.8, 0.3]){
+    box(g, 3.6,0.05,0.9, '#e9c46a', 0,0.7,z);
+    for (const sx of [-1.7,1.7]) for (const sz of [-0.38,0.38]) box(g, 0.05,0.7,0.05, '#7a8a8f', sx,0.35,z+sz);
+    for (const x of [-1.2,0,1.2]){ chair(g, x, z+0.62, Math.PI); box(g, 0.3,0.02,0.22, '#ffffff', x, 0.74, z+0.15); }
+  }
+  // 點心桌、書櫃、鞋櫃
+  box(g, 1.2,0.75,0.6, '#a47551', -3.2,0.375,2.5);
+  const plate = new THREE.Mesh(new THREE.CylinderGeometry(0.18,0.15,0.03,20), mat('#ffffff')); plate.position.set(-3.2,0.77,2.5); g.add(plate);
+  for (let i=0;i<5;i++){ const c = new THREE.Mesh(new THREE.CylinderGeometry(0.04,0.04,0.015,12), mat('#c68b59')); c.position.set(-3.27 + (i%3)*0.06, 0.79 + (i>2?0.015:0), 2.47 + (i%2)*0.06); g.add(c); }
+  box(g, 0.4,1.8,2.0, '#8d6e63', -3.75,0.9,-0.5);
+  for (let i=0;i<12;i++) box(g, 0.25,0.32,0.06, ['#e63946','#457b9d','#2a9d8f','#f4a261'][i%4], -3.5,0.25 + (i%3)*0.55, -1.3 + Math.floor(i/3)*0.4);
+  box(g, 1.6,0.9,0.35, '#6d597a', 2.8,0.45,3.75);
+  const teacher = makePerson({ name:'陳老師', shirt:'#2a9d8f', pants:'#3d3d3d', h:1.6 }); teacher.position.set(1.8,0,-3.3); faceTo(teacher, 0, 2); g.add(teacher); w.people.push(teacher);
+  [[-1.2,-1.18,'#fb5607'],[1.2,-1.18,'#adb5bd']].forEach(([x,z,c]) => { const p = makePerson({ sit:true, shirt:c }); p.position.set(x,0,z); p.rotation.y = Math.PI; g.add(p); w.people.push(p); });
   return w;
 }
 
-const BUILDERS = { hub:buildHub, classroom:buildClassroom, corridor:buildCorridor, playground:buildPlayground, library:buildLibrary };
+const BUILDERS = { hub:buildHub, classroom:buildClassroom, corridor:buildCorridor, playground:buildPlayground, anqin:buildAnqin };
+
+/* ======================== 遊戲流程 ======================== */
+function showWelcome(){
+  showPanel({ tag:'開始前', title:'今天會遇到 6 件事',
+    body:'每一件事，都有人做了讓你生氣的事。有時候對方是故意的，有時候是不小心的。\n\n選項出現前，先停 3 秒、跟著圈圈深呼吸。\n\n講話直接沒關係，重點是對方聽得進去。',
+    buttons:[{ label:'開始', onClick: startRound }] });
+}
+function startRound(){
+  state.round = pickRound(); state.idx = 0; state.log = []; state.finished = false;
+  nextScene();
+}
+function nextScene(){
+  if (state.idx >= state.round.length){ state.finished = true; go('hub'); return; }
+  const r = state.round[state.idx];
+  go(r.sc.place, w => setupScenario(w, r));
+}
+function quoteOf(text){ const m = text.match(/「([^」]{1,14})」/); return m ? m[1] : null; }
+function setupScenario(w, r){
+  const sc = r.sc, s = w.spawn;
+  const f = new THREE.Vector3(-Math.sin(s.rot), 0, -Math.cos(s.rot));
+  const left = f.clone().applyAxisAngle(UP, Math.PI/2);
+  const opp = makePerson({ name: sc.npc.name, shirt: sc.npc.shirt, hair: sc.npc.hair || '#2b1d14' });
+  opp.position.set(s.x + f.x*2.0 + left.x*0.75, 0, s.z + f.z*2.0 + left.z*0.75);
+  faceTo(opp, s.x, s.z);
+  w.group.add(opp); w.people.push(opp);
+  r.opp = opp;
+  if (r.intent === 'int') say(opp, '哼', '#ffffff');
+  w.onEnter = () => showSituation(r);
+}
+function showSituation(r){
+  const sc = r.sc;
+  showPanel({ tag:`${PLACE[sc.place]}｜第 ${state.idx+1} 件，共 ${ROUND} 件`, title: sc.title, color:'#E76F51',
+    body: sc.event, clue: sc[r.intent], lockMs: LOCK_MS,
+    buttons: r.opts.map(o => ({ label:o[1], onClick: () => choose(r, o) })) }, 0.3);
+}
+function choose(r, o){
+  const acc = r.intent === 'acc';
+  const text = acc ? o[2] : o[4], rel = acc ? o[3] : o[5];
+  state.log.push({ id:r.sc.id, title:r.sc.title, intent:r.intent, type:o[0], label:o[1], rel });
+  const q = quoteOf(text); say(r.opp, q || '……', o[0] === 'hit' || o[0] === 'insult' ? '#FFD6D6' : '#D8F3DC');
+  const who = r.sc.npc.name;
+  const last = state.idx >= state.round.length - 1;
+  showPanel({ tag:`${PLACE[r.sc.place]}｜${TYPES[o[0]].name}`, title:'後來……', color: TYPES[o[0]].calm > 0 ? ACCENT : '#E76F51',
+    body: text, note: acc ? `這次${who}其實是不小心的。` : `這次${who}是故意的。`,
+    buttons:[{ label: last ? '放學了，看今天的結果' : '下一件事', onClick: () => { state.idx++; nextScene(); } }] }, 0.3);
+}
+function scores(){
+  const sum = k => state.log.reduce((a,l) => a + (k === 'rel' ? l.rel : TYPES[l.type][k]), 0);
+  const m = v => THREE.MathUtils.clamp(Math.round(50 + v*4), 0, 100);
+  return { calm: m(sum('calm')), clear: m(sum('clear')), rel: m(sum('rel')) };
+}
+function showResult(){
+  const s = scores();
+  const cnt = {}; state.log.forEach(l => cnt[l.type] = (cnt[l.type]||0) + 1);
+  const top = Object.entries(cnt).sort((a,b) => b[1]-a[1]);
+  const topText = top.filter(t => t[1] === top[0][1]).map(t => TYPES[t[0]].name).join('、');
+  const accs = state.log.filter(l => l.intent === 'acc');
+  const accHarsh = accs.filter(l => l.type === 'hit' || l.type === 'insult').length;
+  let accLine = `6 件事裡，有 ${accs.length} 件對方其實是不小心的。`;
+  if (accs.length) accLine += accHarsh ? `其中 ${accHarsh} 件你動手或說了帶刺的話。` : '這幾件你都沒有動手或罵人。';
+  showPanel({ tag:'放學', title:'今天的互動狀態', color:'#E76F51',
+    body:`你最常用的方式：${topText}（${top[0][1]} 次）\n${accLine}`,
+    bars:[{ label:'冷靜', value:s.calm, color:'#2A9D8F' }, { label:'說清楚', value:s.clear, color:'#F4A261' }, { label:'關係', value:s.rel, color:'#E76F51' }],
+    note:'冷靜：有沒有忍住不動手、不罵人\n說清楚：有沒有講出感受和想要對方怎麼做\n關係：對方後來對你的態度',
+    buttons:[{ label:'看每一件事', onClick: showReview }] });
+}
+function showReview(){
+  const lines = state.log.map((l,i) => `${i+1}. ${l.title}（對方${l.intent === 'acc' ? '不小心' : '故意'}）→ ${TYPES[l.type].name}`).join('\n');
+  showPanel({ tag:'放學', title:'今天的 6 件事', color:'#E76F51', body: lines,
+    buttons:[{ label:'想一想', onClick: () => showPanel({ tag:'放學', title:'想一想', color:'#E76F51',
+      body:'1. 哪一件事你最想動手？那時候身體有什麼感覺？\n\n2. 對方不小心的那幾次，你當下看得出來嗎？是哪個線索？\n\n3. 下次被惹到的時候，你想先做哪一件事？',
+      buttons:[{ label:'回到結果', onClick: showResult }, { label:'再玩一次（換 6 件新的事）', onClick: () => { state.finished = false; startRound(); } }] }) }] });
+}
 
 /* ======================== 切換環境 ======================== */
-let world = null, busy = false, worldId = null;
+let world = null, busy = false;
 const fadeMat = new THREE.MeshBasicMaterial({ color:0x000000, transparent:true, opacity:0, depthTest:false, depthWrite:false, side:THREE.BackSide });
 const fadeMesh = new THREE.Mesh(new THREE.SphereGeometry(0.4, 16, 12), fadeMat);
 fadeMesh.renderOrder = 9999; fadeMesh.visible = false; camera.add(fadeMesh);
 let fade = null;
 function fadeTo(target, ms){ return new Promise(res => { fade = { from: fadeMat.opacity, to: target, t:0, dur: ms/1000, res }; fadeMesh.visible = true; }); }
-
-async function go(id, force=false){
-  if (busy && !force) return;
+async function go(id, setup){
+  if (busy) return;
   busy = true;
   await fadeTo(1, 300);
-  releaseAll(true);
   hidePanel();
-  if (world){ scene.remove(world.group); }
-  tweens.length = 0;
-  world = BUILDERS[id](); worldId = id;
+  if (world) scene.remove(world.group);
+  world = BUILDERS[id]();
+  if (setup) setup(world);
   scene.add(world.group);
   scene.background = new THREE.Color(world.sky);
   scene.fog = world.fog || null;
@@ -776,84 +908,27 @@ function snapTurn(a){
   player.rotation.y += a; yaw = player.rotation.y;
 }
 
-/* ======================== Tween ======================== */
-const tweens = [];
-function tween(obj, to, dur=0.6, done){ tweens.push({ obj, from: obj.position.clone(), to: to.clone(), t:0, dur, done }); }
-
-/* ======================== 抓取 ======================== */
-const deskCtrl = { isDesk:true, userData:{ holding:null } };
-function grab(ctrl, obj){
-  if (ctrl.userData.holding || obj.userData.kind !== 'grab') return;
-  obj.userData.kind = 'held';
-  ctrl.userData.holding = obj;
-  if (ctrl.isDesk){ camera.add(obj); obj.position.set(0.22, -0.22, -0.6); }
-  else { ctrl.add(obj); obj.position.set(0, -0.02, -0.12); }
-  obj.rotation.set(0, 0, 0);
-  if (obj.userData.tagLabel) obj.userData.tagLabel.visible = false;
-  const gr = obj.userData.grab;
-  if (gr.ring) gr.ring.visible = true;
-  if (gr.onGrab){ const f = gr.onGrab; gr.onGrab = null; f(); }
-  if (gr.keep) setTimeout(() => { if (ctrl.userData.holding === obj){ ctrl.userData.holding = null; obj.parent && obj.parent.remove(obj); } }, 900);
-}
-function release(ctrl){
-  const obj = ctrl.userData.holding; if (!obj) return;
-  ctrl.userData.holding = null;
-  const gr = obj.userData.grab;
-  world.group.attach(obj);
-  if (gr.keep){ world.group.remove(obj); return; }
-  let ok = false;
-  if (gr.target){
-    const tp = gr.target.pos;
-    if (ctrl.isDesk){ const cw = camera.getWorldPosition(V()); ok = Math.hypot(cw.x - tp.x, cw.z - tp.z) < 2.4; }
-    else ok = obj.getWorldPosition(V()).distanceTo(tp) < gr.target.r;
-  }
-  obj.rotation.set(0, obj.rotation.y, 0);
-  if (ok){
-    obj.userData.kind = null;
-    obj.rotation.set(0, (Math.random()-0.5)*0.4, 0);
-    tween(obj, new THREE.Vector3(gr.target.pos.x + (Math.random()-0.5)*0.08, gr.target.pos.y + (gr.stackY||0), gr.target.pos.z + (Math.random()-0.5)*0.06), 0.3);
-    gr.onDeliver && gr.onDeliver(obj);
-  } else {
-    obj.userData.kind = 'grab';
-    if (obj.userData.tagLabel) obj.userData.tagLabel.visible = true;
-    const p = obj.position.clone();
-    if (ctrl.isDesk){ const cw = camera.getWorldPosition(V()); const f = new THREE.Vector3(-Math.sin(yaw), 0, -Math.cos(yaw)); p.set(cw.x + f.x*0.8, p.y, cw.z + f.z*0.8); }
-    tween(obj, new THREE.Vector3(p.x, gr.restY ?? 0.05, p.z), 0.35);
-  }
-}
-function releaseAll(drop){
-  for (const c of [...controllers, deskCtrl]){
-    const o = c.userData.holding;
-    if (o){ c.userData.holding = null; o.parent && o.parent.remove(o); }
-  }
-}
-
 /* ======================== 射線 ======================== */
 const raycaster = new THREE.Raycaster();
 function targets(){
   const list = [];
   if (panel.mesh.visible) list.push(panel.mesh);
-  if (!world) return list;
-  for (const o of world.interactive) if (o.userData.kind && o.parent && o.visible) list.push(o);
-  if (!panel.mesh.visible) list.push(...world.floors);
+  if (world) list.push(...world.floors);
   return list;
 }
-function kindOf(o){ while (o && !o.userData.kind) o = o.parent; return o; }
 function pick(){
   if (busy) return null;
   const hits = raycaster.intersectObjects(targets(), false);
   for (const h of hits){
-    const o = kindOf(h.object); if (!o) continue;
-    return { obj:o, kind:o.userData.kind, point:h.point, uv:h.uv, dist:h.distance };
+    const k = h.object.userData.kind; if (!k) continue;
+    return { obj:h.object, kind:k, point:h.point, uv:h.uv, dist:h.distance };
   }
   return null;
 }
-function act(h, ctrl){
+function act(h){
   if (!h) return;
   if (h.kind === 'panel') h.obj.userData.panel.click(h.uv);
-  else if (h.kind === 'click') h.obj.userData.onSelect();
-  else if (h.kind === 'grab') grab(ctrl, h.obj);
-  else if (h.kind === 'floor' && !ctrl.userData.holding) teleport(h.point);
+  else if (h.kind === 'floor') teleport(h.point);
 }
 
 /* ======================== VR 手把 ======================== */
@@ -861,7 +936,7 @@ const controllers = [];
 const factory = new XRControllerModelFactory();
 for (let i=0;i<2;i++){
   const c = renderer.xr.getController(i);
-  c.userData = { holding:null, hit:null, btn:null, turnLatch:false };
+  c.userData = { hit:null };
   const lineGeo = new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(0,0,0), new THREE.Vector3(0,0,-1)]);
   const line = new THREE.Line(lineGeo, new THREE.LineBasicMaterial({ color:0xffffff, transparent:true, opacity:0.8 }));
   line.scale.z = 4; c.add(line); c.userData.line = line;
@@ -869,24 +944,7 @@ for (let i=0;i<2;i++){
   ret.rotation.x = -Math.PI/2; ret.visible = false; scene.add(ret); c.userData.reticle = ret;
   c.addEventListener('connected', e => { c.userData.input = e.data; line.visible = e.data.targetRayMode === 'tracked-pointer'; });
   c.addEventListener('disconnected', () => { c.userData.input = null; });
-  c.addEventListener('selectstart', () => {
-    if (c.userData.holding) return;
-    const h = c.userData.hit;
-    if (h && h.kind === 'grab'){ grab(c, h.obj); c.userData.btn = 'select'; }
-    else act(h, c);
-  });
-  c.addEventListener('selectend', () => { if (c.userData.btn === 'select'){ c.userData.btn = null; release(c); } });
-  c.addEventListener('squeezestart', () => {
-    if (c.userData.holding) return;
-    let h = c.userData.hit;
-    if (!h || h.kind !== 'grab'){
-      const cp = c.getWorldPosition(V()); let best = null, bd = 0.35;
-      for (const o of (world ? world.grabbables : [])){ if (o.userData.kind !== 'grab') continue; const d = o.getWorldPosition(V()).distanceTo(cp); if (d < bd){ bd = d; best = o; } }
-      h = best ? { obj:best, kind:'grab' } : null;
-    }
-    if (h && h.kind === 'grab'){ grab(c, h.obj); c.userData.btn = 'squeeze'; }
-  });
-  c.addEventListener('squeezeend', () => { if (c.userData.btn === 'squeeze'){ c.userData.btn = null; release(c); } });
+  c.addEventListener('selectstart', () => act(c.userData.hit));
   player.add(c);
   const grip = renderer.xr.getControllerGrip(i);
   grip.add(factory.createControllerModel(grip));
@@ -902,22 +960,21 @@ function updateControllers(){
     const h = pick(); c.userData.hit = h;
     c.userData.line.scale.z = h ? Math.min(h.dist, 6) : 4;
     if (h && h.kind === 'panel') panelUv = h.uv;
-    if (h && h.kind === 'floor' && !c.userData.holding){ ret.position.copy(h.point); ret.position.y += 0.01; ret.visible = true; }
+    if (h && h.kind === 'floor'){ ret.position.copy(h.point); ret.position.y += 0.01; ret.visible = true; }
   }
   if (panel.mesh.visible) panel.setHover(panelUv);
 }
+const turnLatch = {};
 function readSticks(){
   const session = renderer.xr.getSession(); if (!session) return;
   for (const src of session.inputSources){
     const gp = src.gamepad; if (!gp) continue;
     const ax = gp.axes.length >= 4 ? gp.axes[2] : gp.axes[0];
     const key = src.handedness;
-    const latch = turnLatch[key];
-    if (Math.abs(ax) > 0.7 && !latch){ snapTurn(ax > 0 ? -Math.PI/6 : Math.PI/6); turnLatch[key] = true; }
+    if (Math.abs(ax) > 0.7 && !turnLatch[key]){ snapTurn(ax > 0 ? -Math.PI/6 : Math.PI/6); turnLatch[key] = true; }
     else if (Math.abs(ax) < 0.3) turnLatch[key] = false;
   }
 }
-const turnLatch = {};
 
 /* ======================== 電腦模式 ======================== */
 let yaw = 0, pitch = 0, drag = null, desktop = false;
@@ -939,9 +996,7 @@ cv.addEventListener('pointerup', e => {
   if (!wasClick || renderer.xr.isPresenting) return;
   mouse.set(e.clientX/innerWidth*2-1, -(e.clientY/innerHeight)*2+1);
   raycaster.setFromCamera(mouse, camera);
-  const h = pick();
-  if (deskCtrl.userData.holding){ if (h && h.kind === 'panel') act(h, deskCtrl); else release(deskCtrl); return; }
-  act(h, deskCtrl);
+  act(pick());
 });
 function updateDesktop(dt){
   player.rotation.y = yaw; camera.rotation.set(pitch, 0, 0);
@@ -958,26 +1013,16 @@ function updateDesktop(dt){
   raycaster.setFromCamera(mouse, camera);
   const h = pick();
   panel.setHover(h && h.kind === 'panel' ? h.uv : null);
-  cv.style.cursor = h && h.kind !== 'floor' ? 'pointer' : 'default';
+  cv.style.cursor = h && h.kind === 'panel' && !panel.locked() ? 'pointer' : 'default';
 }
 
 /* ======================== 主迴圈 ======================== */
-let last = performance.now(), elapsed = 0;
-let needRespawn = false;
+let last = performance.now(), elapsed = 0, needRespawn = false;
 renderer.setAnimationLoop(() => {
   const now = performance.now(), dt = Math.min((now - last)/1000, 0.05); last = now; elapsed += dt; const t = elapsed;
   if (fade){ fade.t += dt; const k = Math.min(fade.t/fade.dur, 1); fadeMat.opacity = fade.from + (fade.to - fade.from)*k; if (k >= 1){ const r = fade.res; fade = null; r(); } }
-  for (let i = tweens.length-1; i >= 0; i--){
-    const tw = tweens[i]; tw.t += dt; const k = Math.min(tw.t/tw.dur, 1), e = k<0.5 ? 2*k*k : 1-Math.pow(-2*k+2,2)/2;
-    tw.obj.position.lerpVectors(tw.from, tw.to, e);
-    if (k >= 1){ tweens.splice(i,1); tw.done && tw.done(); }
-  }
-  if (world){
-    world.update && world.update(dt, t);
-    animPeople(world.people, t);
-    for (const o of world.grabbables){ if (o.userData.kind === 'grab'){ const k = 0.25 + 0.25*Math.sin(t*4); o.material.emissive.setRGB(k, k*0.75, 0.1); } else if (o.material.emissive) o.material.emissive.setRGB(0,0,0); }
-    for (const o of world.grabbables){ const r = o.userData.grab.ring; if (r && r.visible) r.material.opacity = 0.55 + 0.35*Math.sin(t*5); }
-  }
+  if (world) animPeople(world.people, t);
+  panel.tick();
   if (renderer.xr.isPresenting){
     if (needRespawn){ needRespawn = false; respawn(); if (panel.mesh.visible) placePanel(); }
     readSticks(); updateControllers();
@@ -991,16 +1036,13 @@ renderer.setAnimationLoop(() => {
 
 /* ======================== 開始畫面 ======================== */
 const overlay = document.getElementById('overlay'), vrBtn = document.getElementById('vrBtn'), deskBtn = document.getElementById('deskBtn'), msg = document.getElementById('msg');
-const ALLTEXT = JSON.stringify(SC) + JSON.stringify(UI) + '莒光國小自然課電池與燈泡四人一組每組一盒實驗器材老師宇辰品妍阿哲小恩學弟宇翔學長體育老師圖書老師小米第一二三排五年一班二班三班四年一班哈快點啦謝謝都是他啦好啊對啊又不是我撞的出發開始回中庭想一想再玩一次放學鐘響了今天的選擇早上放學時校園暖暖有些地方變暖還有點冷涼✓…《》°C0123456789：';
+const ALLTEXT = JSON.stringify(BANK) + JSON.stringify(TYPES) + JSON.stringify(PLACE) + '今日功課數學習作國語圈詞第五課四年一班二班三班四班小太陽安親班今日作業學校功課講義張寫完可以玩桌遊分鐘陳老師莒光國小開始前今天會遇到件事每一都有人做了讓你生氣的有時候對方是故意不小心選項出現先停秒跟著圈圈深呼吸講話直接沒關係重點聽得進去共後來這次其實放學看結果下一互動狀態最常用方式裡中動手或說帶刺幾沒罵冷靜清楚感受和想要怎麼態度想一哪身體覺當下出來線索被惹到再玩換新回吸口氣慢吐好現在選個真會那哼……0123456789（）→：、，。！？';
 const fontsReady = Promise.race([
   Promise.all([document.fonts.load(`700 40px "Noto Sans TC"`, ALLTEXT), document.fonts.load(`500 40px "Noto Sans TC"`, ALLTEXT)]).catch(()=>{}),
   new Promise(r => setTimeout(r, 4000))
 ]);
 let started = false;
-async function start(){
-  await fontsReady;
-  if (!started){ started = true; await go('hub', true); }
-}
+async function start(){ await fontsReady; if (!started){ started = true; await go('hub'); } }
 fontsReady.then(async () => {
   if (navigator.xr && await navigator.xr.isSessionSupported('immersive-vr').catch(() => false)){
     vrBtn.disabled = false; vrBtn.textContent = '進入 VR';
@@ -1014,7 +1056,7 @@ vrBtn.addEventListener('click', async () => {
     const session = await navigator.xr.requestSession('immersive-vr', { optionalFeatures:['local-floor','bounded-floor'] });
     await renderer.xr.setSession(session);
     overlay.style.display = 'none'; desktop = false;
-    document.getElementById('hint').style.display = 'none'; document.getElementById('cross').style.display = 'none';
+    document.getElementById('hint').style.display = 'none';
     camera.rotation.set(0,0,0);
     needRespawn = true;
     await start();
@@ -1027,7 +1069,7 @@ deskBtn.addEventListener('click', async () => {
   camera.position.set(0,1.35,0); pitch = 0;
   await start();
 });
-window.__game = { go, state, get world(){ return world; }, panel, act, pick, raycaster, camera, deskCtrl, grab, release };
+window.__game = { go, state, get world(){ return world; }, panel, scores, BANK };
 </script>
 </body>
 </html>
