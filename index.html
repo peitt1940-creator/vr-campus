@@ -1,0 +1,1033 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>VR 校園溫度計</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@500;700&display=swap" rel="stylesheet">
+<style>
+  html,body{margin:0;height:100%;overflow:hidden;background:#1d2b2a;font-family:"Noto Sans TC","PingFang TC","Microsoft JhengHei",sans-serif}
+  canvas{display:block}
+  #overlay{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;background:rgba(20,32,31,.86);z-index:10;padding:20px;box-sizing:border-box}
+  #card{background:#FFF8EC;color:#3A3226;border-radius:22px;max-width:560px;width:100%;padding:30px 32px;box-shadow:0 10px 40px rgba(0,0,0,.35);border:6px solid #2A9D8F}
+  #card h1{margin:0 0 6px;font-size:30px}
+  #card .sub{margin:0 0 18px;color:#6b5f52;font-size:16px}
+  #card h2{font-size:17px;margin:18px 0 6px;color:#2A9D8F}
+  #card ul{margin:0;padding-left:20px;font-size:15px;line-height:1.7}
+  .btn{display:block;width:100%;font:700 20px inherit;font-family:inherit;padding:14px;border-radius:14px;border:0;cursor:pointer;margin-top:12px}
+  #vrBtn{background:#2A9D8F;color:#fff}
+  #vrBtn:disabled{background:#b9c4c2;cursor:not-allowed}
+  #deskBtn{background:#E8F4F1;color:#2A9D8F;border:3px solid #2A9D8F}
+  #msg{font-size:14px;color:#b5523b;margin-top:10px;min-height:1em}
+  #hint{position:fixed;left:12px;bottom:10px;color:#fff;font-size:13px;background:rgba(0,0,0,.45);padding:6px 10px;border-radius:8px;display:none;z-index:5}
+  #cross{position:fixed;left:50%;top:50%;width:10px;height:10px;margin:-5px 0 0 -5px;border-radius:50%;border:2px solid #fff;display:none;z-index:5;pointer-events:none}
+</style>
+<script type="importmap">
+{"imports":{
+  "three":"https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.module.js",
+  "three/addons/":"https://cdn.jsdelivr.net/npm/three@0.187.0/examples/jsm/"
+}}
+</script>
+</head>
+<body>
+<div id="overlay"><div id="card">
+  <h1>VR 校園溫度計</h1>
+  <p class="sub">今天你會經過教室、走廊、操場、圖書室，每個地方都會遇到一件事。</p>
+  <button id="vrBtn" class="btn" disabled>載入中…</button>
+  <button id="deskBtn" class="btn">用電腦試玩</button>
+  <div id="msg"></div>
+  <h2>Quest 手把操作</h2>
+  <ul>
+    <li>指著地板按扳機：瞬間移動</li>
+    <li>右或左搖桿往左右推：轉向</li>
+    <li>按握把（或扳機）：抓起東西，放開就放下</li>
+    <li>指著按鈕按扳機：選擇</li>
+  </ul>
+  <h2>電腦操作</h2>
+  <ul>
+    <li>按住滑鼠拖曳：轉頭看</li>
+    <li>W A S D 或方向鍵：走路</li>
+    <li>點地板：瞬間移動；點東西：拿起，再點一次放下</li>
+  </ul>
+</div></div>
+<div id="hint">拖曳轉頭｜WASD 走路｜點擊互動</div>
+<div id="cross"></div>
+
+<script type="module">
+import * as THREE from 'three';
+import { XRControllerModelFactory } from 'three/addons/webxr/XRControllerModelFactory.js';
+
+/* ======================== 情境文字 ======================== */
+const SC = {
+  classroom:{
+    name:'教室', color:'#E76F51',
+    intro:{tag:'教室', title:'自然課分組',
+      body:'自然課要做「電池與燈泡」實驗，老師說四人一組，自己找組員。你、阿哲、品妍已經是一組了，還差一個人。\n\n轉學來兩週的小恩坐在最後面，一直低頭整理鉛筆盒。'},
+    task:'先到講桌拿藍色的實驗器材盒，放到你們組的桌上（桌上有發光的圈）。',
+    dialog:{speaker:'阿哲', body:'阿哲：「還差一個，我們找宇辰啦！他上次實驗第一名耶！」\n\n品妍看了你一眼，在等你說話。'},
+    options:[
+      {short:'直接問小恩', label:'A　走過去問小恩：「要不要跟我們同一組？」', d:1,
+       result:'小恩愣了一下，點點頭，把椅子搬過來。\n\n阿哲嘴巴嘟起來，整節課很少跟你講話。不過實驗紀錄表是小恩寫的，字很工整，數據一格都沒漏。'},
+      {short:'先跟阿哲商量', label:'B　先問阿哲：「宇辰那組好像滿了，問小恩好不好？」', d:2,
+       result:'阿哲轉頭看了宇辰那組，聳聳肩：「好啦，那你去問。」\n\n小恩加入後一直很安靜，但燈泡不亮的時候，是他第一個發現電線沒接好。'},
+      {short:'照阿哲說的找宇辰', label:'C　「好啊，找宇辰。」小恩的事，老師等一下會處理吧。', d:-1,
+       result:'宇辰那組已經四個人了。最後老師把小恩排進隔壁三人組。\n\n小恩整節課都在看別人操作，沒碰到器材。下課時，他一個人先走出教室。'}
+    ]
+  },
+  corridor:{
+    name:'走廊', color:'#F4A261',
+    intro:{tag:'走廊', title:'散了一地的作業簿',
+      body:'下課鐘響，走廊擠滿了人。四年級學弟推著全班的作業簿要送去辦公室，被跑過去的人撞到，簿子散了一地。撞他的人早就跑遠了，靠牆的兩個人在笑。\n\n品妍在樓梯口對你揮手：「快點啦！合作社的布丁要賣完了！」'},
+    task:'撿起地上 3 本發光的作業簿，放回學弟的推車裡。',
+    options:[
+      {short:'蹲下來幫忙撿', label:'A　蹲下來幫學弟撿簿子。', d:2, help:true,
+       result:'三本撿完，學弟小聲說了謝謝，還是一直低著頭。\n\n你跑到合作社時布丁已經賣完了。品妍說：「就跟你說要快一點。」'},
+      {short:'繞過去找品妍', label:'B　對品妍喊「來了！」，從旁邊繞過去。', d:-1,
+       result:'你走到樓梯口回頭看，學弟還蹲在地上一本一本撿，旁邊的人從他身邊走過去。\n\n品妍買到最後兩個布丁，分了你一個。'},
+      {short:'叫笑的人一起撿', label:'C　轉頭對笑的人說：「你們也來幫忙撿啦。」', d:1, help:true, callOut:true,
+       result:'笑的人愣了一下，其中一個說：「又不是我撞的。」另一個還是走過來撿了兩本。\n\n氣氛有點尷尬，學弟推著車快步離開了。'}
+    ]
+  },
+  playground:{
+    name:'操場', color:'#2A9D8F',
+    intro:{tag:'操場', title:'掉棒',
+      body:'大隊接力練習，你們班跟隔壁班比一輪。交棒給小恩的時候，棒子掉在地上，你們班從第一名變成最後一名。\n\n六年級的宇翔學長是接力指導，他雙手叉腰：「都是他啦，練那麼多次還會掉。」小恩站在原地沒說話。'},
+    task:'接力棒還在地上，先走過去把它撿起來。',
+    dialog:{speaker:null, body:'你拿著接力棒，學長、小恩和其他人都看著你。'},
+    options:[
+      {short:'找小恩再練一次', label:'A　把棒子遞給小恩：「我們兩個再練一次交棒。」', d:2,
+       result:'小恩接過棒子。你們在旁邊練了五次交棒，第四次開始他都接住了。\n\n學長走過來看了一下，沒再說什麼。'},
+      {short:'說自己也有責任', label:'B　跟學長說：「我剛剛交棒也太快了，不全是他的問題。」', d:1,
+       result:'學長皺眉：「那你們兩個都再練十次。」大家都轉頭看你們。\n\n練到一半，小恩小聲說了一句「對不起」，你聽不出來是對你還是對學長說的。'},
+      {short:'把棒子還給老師', label:'C　不說話，把棒子拿去還給體育老師。', d:-1,
+       result:'老師接過棒子，吹哨叫大家集合。\n\n回教室的路上，有人學小恩掉棒的動作，大家笑成一團。小恩走在最後面。'}
+    ]
+  },
+  library:{
+    name:'圖書室', color:'#6D597A',
+    intro:{tag:'圖書室', title:'書架另一邊',
+      body:'班級共讀時間，老師請你去圖書室借《昆蟲的家》。'},
+    task:'書在第二排書架，會發光的那一本。找到後把它拿起來。',
+    dialog:{speaker:'阿哲', body:'你拿到書的時候，書架另一邊傳來阿哲的聲音：「小恩超怪的，都不講話，跟他同一組有夠尷尬。」\n\n你從書縫看過去，小恩就站在第三排後面，手上的書停在同一頁很久了。'},
+    options:[
+      {short:'提醒阿哲小恩在旁邊', label:'A　走過去跟阿哲說：「小恩在隔壁排喔。」', d:1,
+       result:'阿哲臉一下子紅了，探頭看到小恩，馬上安靜下來。\n\n小恩把書放回架上，先走出圖書室。阿哲回教室後一直不敢看小恩。'},
+      {short:'假裝沒聽到', label:'B　假裝沒聽到，把書拿去給圖書老師登記。', d:-1,
+       result:'你登記完走出去，阿哲他們還在小聲講。\n\n小恩比你晚很久才回到教室。'},
+      {short:'之後私下問阿哲', label:'C　先不說，回教室後找時間私下問阿哲為什麼這樣說。', d:1,
+       result:'下課你問阿哲，他說：「我只是覺得他都不跟人講話很奇怪啊。」\n\n你說小恩可能只是比較慢熟。阿哲想了一下：「好吧，下次分組再問問他。」'},
+      {short:'去找小恩一起回教室', label:'D　走到第三排，問小恩要不要一起回教室。', d:2,
+       result:'小恩看到你有點驚訝，說：「好啊。」\n\n回教室的路上，他問你《昆蟲的家》好不好看。這是他第一次主動跟你說話。'}
+    ]
+  }
+};
+const ORDER = ['classroom','corridor','playground','library'];
+const UI = {
+  welcome:{tag:'中庭', title:'早安！今天也是上學日',
+    body:'早上 7:50，校園溫度 20°C。\n\n四扇門通往教室、走廊、操場、圖書室，順序自己決定。每個地方都會遇到一件事，沒有標準答案，選你真的會做的那一個。\n\n指著門按扳機就能進去。'},
+};
+
+/* ======================== 基本設定 ======================== */
+const FONT = '"Noto Sans TC","PingFang TC","Microsoft JhengHei","Heiti TC",sans-serif';
+const ACCENT = '#2A9D8F';
+const state = { warmth:0, done:{}, log:[] };
+
+const renderer = new THREE.WebGLRenderer({ antialias:true });
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+renderer.setSize(window.innerWidth, window.innerHeight);
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+renderer.xr.enabled = true;
+renderer.xr.setReferenceSpaceType('local-floor');
+document.body.appendChild(renderer.domElement);
+
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(70, window.innerWidth/window.innerHeight, 0.05, 200);
+camera.position.set(0, 1.35, 0);
+const player = new THREE.Group();
+player.add(camera);
+scene.add(player);
+
+const hemi = new THREE.HemisphereLight(0xffffff, 0x8a7f6e, 1.6);
+scene.add(hemi);
+const sun = new THREE.DirectionalLight(0xffffff, 1.2);
+sun.position.set(5, 10, 4);
+scene.add(sun);
+
+window.addEventListener('resize', () => {
+  camera.aspect = window.innerWidth/window.innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(window.innerWidth, window.innerHeight);
+});
+
+const V = () => new THREE.Vector3();
+const UP = new THREE.Vector3(0,1,0);
+const BOX = new THREE.BoxGeometry(1,1,1);
+const MATS = {};
+function mat(color, emissive){
+  const k = color + '|' + (emissive||'');
+  if (!MATS[k]) MATS[k] = new THREE.MeshLambertMaterial({ color, emissive: emissive || 0x000000 });
+  return MATS[k];
+}
+function box(parent, w,h,d, color, x,y,z, emissive){
+  const m = new THREE.Mesh(BOX, mat(color, emissive));
+  m.scale.set(w,h,d); m.position.set(x,y,z); parent.add(m); return m;
+}
+function faceTo(obj, x, z){ obj.rotation.y = Math.atan2(x - obj.position.x, z - obj.position.z); }
+
+/* ======================== 文字工具 ======================== */
+function rr(ctx,x,y,w,h,r){
+  ctx.beginPath(); ctx.moveTo(x+r,y); ctx.lineTo(x+w-r,y); ctx.quadraticCurveTo(x+w,y,x+w,y+r);
+  ctx.lineTo(x+w,y+h-r); ctx.quadraticCurveTo(x+w,y+h,x+w-r,y+h); ctx.lineTo(x+r,y+h);
+  ctx.quadraticCurveTo(x,y+h,x,y+h-r); ctx.lineTo(x,y+r); ctx.quadraticCurveTo(x,y,x+r,y); ctx.closePath();
+}
+const NO_START = '，。、！？」』：；）…';
+function wrap(ctx, text, maxW){
+  const out = [];
+  for (const para of String(text).split('\n')){
+    if (para === ''){ out.push(''); continue; }
+    let line = '';
+    for (const ch of para){
+      const t = line + ch;
+      if (ctx.measureText(t).width > maxW && line){
+        if (NO_START.includes(ch)){ line = t; continue; }
+        out.push(line); line = ch;
+      } else line = t;
+    }
+    out.push(line);
+  }
+  return out;
+}
+function canvasTex(canvas){ const t = new THREE.CanvasTexture(canvas); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; return t; }
+
+function makeLabel(text, { h=0.13, bg='rgba(255,248,236,0.95)', fg='#3A3226', border=null, size=56 }={}){
+  const c = document.createElement('canvas'); const ctx = c.getContext('2d');
+  ctx.font = `700 ${size}px ${FONT}`;
+  const lines = String(text).split('\n');
+  const tw = Math.max(...lines.map(l => ctx.measureText(l).width));
+  c.width = Math.ceil(tw + size*1.1); c.height = Math.ceil(lines.length*size*1.3 + size*0.6);
+  ctx.font = `700 ${size}px ${FONT}`;
+  rr(ctx, 4,4,c.width-8,c.height-8, size*0.45); ctx.fillStyle = bg; ctx.fill();
+  if (border){ ctx.lineWidth = 6; ctx.strokeStyle = border; ctx.stroke(); }
+  ctx.fillStyle = fg; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  lines.forEach((l,i) => ctx.fillText(l, c.width/2, size*0.3 + size*1.3*(i+0.5) + 2));
+  const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: canvasTex(c), depthWrite:false }));
+  const lh = h * (c.height / (size*1.9));
+  sp.scale.set(lh * c.width / c.height, lh, 1);
+  sp.renderOrder = 5;
+  return sp;
+}
+
+function textPlane(w, h, draw){
+  const c = document.createElement('canvas'); c.width = 1024; c.height = Math.round(1024*h/w);
+  draw(c.getContext('2d'), c.width, c.height);
+  return new THREE.Mesh(new THREE.PlaneGeometry(w,h), new THREE.MeshBasicMaterial({ map: canvasTex(c) }));
+}
+
+/* ======================== 面板（情境卡） ======================== */
+class Panel {
+  constructor(w=1.35){
+    this.w = w; this.W = 1024; this.H = 400;
+    this.canvas = document.createElement('canvas'); this.ctx = this.canvas.getContext('2d');
+    this.tex = null;
+    this.mesh = new THREE.Mesh(new THREE.PlaneGeometry(1,1), new THREE.MeshBasicMaterial({ transparent:true, depthWrite:false, depthTest:false }));
+    this.mesh.userData.kind = 'panel'; this.mesh.userData.panel = this;
+    this.mesh.renderOrder = 900; this.mesh.visible = false;
+    this.hover = -1;
+  }
+  set(c){
+    this.c = c; this.hover = -1;
+    const ctx = this.ctx, W = this.W, pad = 60, inner = W - pad*2;
+    let y = pad;
+    const L = { tag:null, title:[], body:[], btns:[] };
+    if (c.tag){ L.tagY = y; y += 70; }
+    if (c.title){ ctx.font = `700 60px ${FONT}`; L.title = wrap(ctx, c.title, inner); L.titleY = y; y += L.title.length*76 + 14; }
+    if (c.body){ ctx.font = `500 42px ${FONT}`; L.body = wrap(ctx, c.body, inner); L.bodyY = y; y += L.body.length*62; }
+    y += 30;
+    ctx.font = `700 40px ${FONT}`;
+    (c.buttons||[]).forEach(b => {
+      const lines = wrap(ctx, b.label, inner - 64);
+      const h = lines.length*54 + 46;
+      L.btns.push({ x:pad, y, w:inner, h, lines, b });
+      y += h + 22;
+    });
+    y += pad - 22;
+    this.L = L; this.H = Math.max(240, Math.round(y));
+    this.canvas.width = W; this.canvas.height = this.H;
+    if (this.tex) this.tex.dispose();
+    this.tex = canvasTex(this.canvas);
+    this.mesh.material.map = this.tex; this.mesh.material.needsUpdate = true;
+    this.mesh.scale.set(this.w, this.w*this.H/W, 1);
+    this.draw();
+  }
+  draw(){
+    const { ctx, W, H, L, c } = this, pad = 60;
+    ctx.clearRect(0,0,W,H);
+    rr(ctx, 6,6,W-12,H-12, 40); ctx.fillStyle = '#FFF8EC'; ctx.fill();
+    ctx.lineWidth = 10; ctx.strokeStyle = c.color || ACCENT; ctx.stroke();
+    ctx.textBaseline = 'top'; ctx.textAlign = 'left';
+    if (c.tag){
+      ctx.font = `700 36px ${FONT}`; const tw = ctx.measureText(c.tag).width + 44;
+      rr(ctx, pad, L.tagY, tw, 54, 27); ctx.fillStyle = c.color || ACCENT; ctx.fill();
+      ctx.fillStyle = '#fff'; ctx.fillText(c.tag, pad+22, L.tagY+7);
+    }
+    ctx.fillStyle = '#3A3226'; ctx.font = `700 60px ${FONT}`;
+    L.title.forEach((l,i) => ctx.fillText(l, pad, L.titleY + i*76));
+    ctx.fillStyle = '#4a4036'; ctx.font = `500 42px ${FONT}`;
+    L.body.forEach((l,i) => ctx.fillText(l, pad, L.bodyY + i*62));
+    ctx.font = `700 40px ${FONT}`;
+    L.btns.forEach((r,i) => {
+      const hv = i === this.hover;
+      rr(ctx, r.x, r.y, r.w, r.h, 22);
+      ctx.fillStyle = hv ? (c.color || ACCENT) : '#EEF6F4'; ctx.fill();
+      ctx.lineWidth = 5; ctx.strokeStyle = c.color || ACCENT; ctx.stroke();
+      ctx.fillStyle = hv ? '#fff' : '#2f4f4a';
+      r.lines.forEach((l,j) => ctx.fillText(l, r.x+32, r.y+23+j*54));
+    });
+    this.tex.needsUpdate = true;
+  }
+  idx(uv){
+    const x = uv.x*this.W, y = (1-uv.y)*this.H;
+    return this.L.btns.findIndex(r => x>=r.x && x<=r.x+r.w && y>=r.y && y<=r.y+r.h);
+  }
+  setHover(uv){ const i = uv ? this.idx(uv) : -1; if (i !== this.hover){ this.hover = i; this.draw(); } }
+  click(uv){ const i = this.idx(uv); if (i >= 0){ const b = this.L.btns[i].b; b.onClick && b.onClick(); } }
+}
+const panel = new Panel();
+scene.add(panel.mesh);
+function showPanel(c, dist=1.5){
+  panel.set(c);
+  placePanel(dist);
+  panel.mesh.visible = true;
+}
+function placePanel(dist=1.5){
+  const cp = camera.getWorldPosition(V());
+  const dir = new THREE.Vector3(0,0,-1).applyQuaternion(camera.getWorldQuaternion(new THREE.Quaternion()));
+  dir.y = 0; if (dir.lengthSq() < 1e-4) dir.set(0,0,-1); dir.normalize();
+  const h = panel.mesh.scale.y;
+  panel.mesh.position.set(cp.x + dir.x*dist, Math.max(cp.y - 0.05, h/2 + 0.3), cp.z + dir.z*dist);
+  panel.mesh.lookAt(cp.x, panel.mesh.position.y, cp.z);
+}
+function hidePanel(){ panel.mesh.visible = false; }
+
+/* ======================== 人物 ======================== */
+function makePerson({ name=null, shirt='#4a90d9', pants='#34495e', hair='#2b1d14', skin='#f1c7a5', h=1.35, sit=false }={}){
+  const g = new THREE.Group(); const s = h/1.35;
+  const body = new THREE.Group(); g.add(body);
+  let hip;
+  if (sit){
+    hip = 0.45*s;
+    box(body, 0.24*s,0.12*s,0.4*s, pants, 0,hip,0.12*s);
+    box(body, 0.24*s,0.45*s,0.12*s, pants, 0,0.22*s,0.32*s);
+  } else {
+    hip = 0.62*s;
+    box(body, 0.1*s,0.62*s,0.13*s, pants, -0.065*s,0.31*s,0);
+    box(body, 0.1*s,0.62*s,0.13*s, pants, 0.065*s,0.31*s,0);
+  }
+  box(body, 0.32*s,0.44*s,0.2*s, shirt, 0,hip+0.22*s,0);
+  const armL = new THREE.Group(); armL.position.set(-0.2*s, hip+0.42*s, 0); body.add(armL);
+  const armR = new THREE.Group(); armR.position.set( 0.2*s, hip+0.42*s, 0); body.add(armR);
+  box(armL, 0.08*s,0.4*s,0.09*s, shirt, 0,-0.2*s,0);
+  box(armR, 0.08*s,0.4*s,0.09*s, shirt, 0,-0.2*s,0);
+  const head = new THREE.Mesh(new THREE.SphereGeometry(0.135*s, 16, 12), mat(skin));
+  head.position.set(0, hip+0.6*s, 0); body.add(head);
+  const hairM = new THREE.Mesh(new THREE.SphereGeometry(0.145*s, 16, 8, 0, Math.PI*2, 0, Math.PI*0.55), mat(hair));
+  hairM.position.copy(head.position); hairM.position.y += 0.01*s; hairM.position.z -= 0.012*s; body.add(hairM);
+  box(body, 0.03*s,0.04*s,0.02*s, '#222', -0.05*s, hip+0.62*s, 0.125*s);
+  box(body, 0.03*s,0.04*s,0.02*s, '#222',  0.05*s, hip+0.62*s, 0.125*s);
+  const top = hip + 0.8*s;
+  if (name){ const lb = makeLabel(name, { h:0.14 }); lb.position.y = top + 0.12; g.add(lb); }
+  g.userData = { body, armL, armR, head, top, phase: Math.random()*6, wave:false, bubble:null, name };
+  return g;
+}
+function say(person, text, color='#FFE8A3'){
+  const u = person.userData;
+  if (u.bubble){ person.remove(u.bubble); u.bubble = null; }
+  if (!text) return;
+  const b = makeLabel(text, { h:0.13, bg:color, border:'#3A3226' });
+  b.position.y = u.top + (u.name ? 0.33 : 0.18);
+  person.add(b); u.bubble = b;
+}
+function animPeople(list, t){
+  for (const p of list){
+    const u = p.userData;
+    u.body.position.y = Math.sin(t*1.6 + u.phase)*0.008;
+    u.head.rotation.y = Math.sin(t*0.5 + u.phase)*0.15;
+    if (u.wave) u.armR.rotation.z = 2.6 + Math.sin(t*8)*0.4;
+    if (u.armsCross){ u.armL.rotation.x = -1.2; u.armR.rotation.x = -1.2; u.armL.rotation.z = -0.5; u.armR.rotation.z = 0.5; }
+    if (u.lookDown) u.head.rotation.x = 0.35;
+  }
+}
+
+/* ======================== 場景零件 ======================== */
+function newWorld(o){
+  return Object.assign({ group:new THREE.Group(), floors:[], interactive:[], grabbables:[], people:[], update:null,
+    sky:'#cfe3ee', fog:null, spawn:{x:0,z:0,rot:0}, bounds:[-10,10,-10,10] }, o);
+}
+function room(w, W, D, H, floorC, wallC){
+  const g = w.group;
+  const fl = new THREE.Mesh(new THREE.PlaneGeometry(W, D), mat(floorC));
+  fl.rotation.x = -Math.PI/2; fl.userData.kind = 'floor'; g.add(fl); w.floors.push(fl);
+  box(g, W,H,0.12, wallC, 0,H/2,-D/2); box(g, W,H,0.12, wallC, 0,H/2,D/2);
+  box(g, 0.12,H,D, wallC, -W/2,H/2,0); box(g, 0.12,H,D, wallC, W/2,H/2,0);
+  const ce = new THREE.Mesh(new THREE.PlaneGeometry(W, D), mat('#f7f4ee'));
+  ce.rotation.x = Math.PI/2; ce.position.y = H; g.add(ce);
+  for (let x = -W/2+1.5; x < W/2; x += 3) for (let z = -D/2+1.5; z < D/2; z += 3)
+    box(g, 1.2,0.04,0.25, '#ffffff', x, H-0.03, z, '#bbbbbb');
+  w.bounds = [-W/2+0.3, W/2-0.3, -D/2+0.3, D/2-0.3];
+  return fl;
+}
+function windowPane(g, x,y,z, w,h, rotY=0){
+  const m = new THREE.Mesh(new THREE.PlaneGeometry(w,h), new THREE.MeshBasicMaterial({ color:'#bfe6f7' }));
+  m.position.set(x,y,z); m.rotation.y = rotY; g.add(m);
+  const fr = new THREE.Mesh(new THREE.PlaneGeometry(0.05,h), new THREE.MeshBasicMaterial({ color:'#ffffff' }));
+  fr.position.set(x,y,z); fr.rotation.y = rotY; fr.translateZ(0.003); g.add(fr);
+}
+function desk(g, x, z, rot=0){
+  const d = new THREE.Group(); d.position.set(x,0,z); d.rotation.y = rot; g.add(d);
+  box(d, 0.66,0.04,0.48, '#c99a6b', 0,0.7,0);
+  for (const sx of [-0.29,0.29]) for (const sz of [-0.2,0.2]) box(d, 0.04,0.7,0.04, '#7a8a8f', sx,0.35,sz);
+  return d;
+}
+function chair(g, x, z, rot=0){
+  const c = new THREE.Group(); c.position.set(x,0,z); c.rotation.y = rot; g.add(c);
+  box(c, 0.38,0.04,0.36, '#5b8fb9', 0,0.42,0);
+  box(c, 0.38,0.36,0.04, '#5b8fb9', 0,0.62,-0.17);
+  for (const sx of [-0.16,0.16]) for (const sz of [-0.15,0.15]) box(c, 0.03,0.42,0.03, '#7a8a8f', sx,0.21,sz);
+  return c;
+}
+function tree(g, x, z, s=1){
+  box(g, 0.3*s,2*s,0.3*s, '#7a5232', x,1*s,z);
+  const top = new THREE.Mesh(new THREE.IcosahedronGeometry(1.3*s, 0), mat('#4f9a5a'));
+  top.position.set(x, 2.6*s, z); g.add(top);
+}
+function targetRing(g, pos, color='#ffd166'){
+  const r = new THREE.Mesh(new THREE.RingGeometry(0.3, 0.38, 40), new THREE.MeshBasicMaterial({ color, transparent:true, opacity:0.85, side:THREE.DoubleSide }));
+  r.rotation.x = -Math.PI/2; r.position.copy(pos); r.position.y += 0.01; g.add(r); return r;
+}
+function addGrab(w, mesh, grab){
+  mesh.material = mesh.material.clone();
+  mesh.userData.kind = 'grab';
+  mesh.userData.grab = grab;
+  w.interactive.push(mesh); w.grabbables.push(mesh);
+  if (grab.tag){ const lb = makeLabel(grab.tag, { h:0.09, bg:'rgba(255,209,102,0.95)' }); lb.position.set(0, 0.25/mesh.scale.y, 0); lb.scale.divide(mesh.scale); mesh.add(lb); mesh.userData.tagLabel = lb; }
+}
+
+/* ======================== 中庭（大廳） ======================== */
+const lerpC = (a,b,t) => new THREE.Color(a).lerp(new THREE.Color(b), t);
+function buildHub(){
+  const allDone = ORDER.every(k => state.done[k]);
+  const t = THREE.MathUtils.clamp((state.warmth + 4)/12, 0, 1);
+  const sky = allDone ? lerpC('#8e98a3', '#ffb787', t) : lerpC('#a9b3bc', '#8fd3f2', Math.max(t, 0.45));
+  const w = newWorld({ sky, spawn:{x:0,z:6,rot:0}, bounds:[-16,16,-12,14] });
+  const g = w.group;
+  const fl = new THREE.Mesh(new THREE.PlaneGeometry(34, 30), mat('#d9d1bf'));
+  fl.rotation.x = -Math.PI/2; fl.position.z = 1; fl.userData.kind = 'floor'; g.add(fl); w.floors.push(fl);
+  for (const [x,z] of [[-9,6],[9,6],[-9,-4],[9,-4]]){
+    const gr = new THREE.Mesh(new THREE.PlaneGeometry(5,5), mat('#8fbf6a')); gr.rotation.x = -Math.PI/2; gr.position.set(x,0.01,z); g.add(gr);
+    tree(g, x, z, 1);
+  }
+  // 校舍
+  const facade = (W,H) => textPlane(W, H, (ctx, cw, ch) => {
+    ctx.fillStyle = '#f3e3c3'; ctx.fillRect(0,0,cw,ch);
+    const rows = 3, cols = Math.round(W/1.6);
+    for (let r=0;r<rows;r++){
+      ctx.fillStyle = '#c96f4a'; ctx.fillRect(0, ch*(r+1)/rows - 8, cw, 10);
+      for (let c=0;c<cols;c++){ ctx.fillStyle = '#9fd3e8'; ctx.fillRect(cw*(c+0.18)/cols, ch*(r+0.22)/rows, cw*0.64/cols, ch*0.5/rows); }
+    }
+  });
+  const back = box(g, 30,9,5, '#f3e3c3', 0,4.5,-15);
+  const f1 = facade(30,9); f1.position.set(0,4.5,-12.49); g.add(f1);
+  for (const sx of [-1,1]){
+    box(g, 5,9,22, '#f3e3c3', sx*17,4.5,-2);
+    const f = facade(22,9); f.position.set(sx*14.49,4.5,-2); f.rotation.y = -sx*Math.PI/2; g.add(f);
+  }
+  const sign = textPlane(5, 0.9, (ctx,cw,ch) => { ctx.fillStyle='#2A9D8F'; ctx.fillRect(0,0,cw,ch); ctx.fillStyle='#fff'; ctx.font=`700 ${ch*0.55}px ${FONT}`; ctx.textAlign='center'; ctx.textBaseline='middle'; ctx.fillText('莒光國小', cw/2, ch/2+4); });
+  sign.position.set(0, 7.6, -12.45); g.add(sign);
+  box(g, 0.1,8,0.1, '#cccccc', -5,4,-8);
+  box(g, 1.2,0.8,0.02, '#e63946', -4.4,7.4,-8);
+  // 花（溫度越高越多）
+  const nFlowers = THREE.MathUtils.clamp(Math.round((state.warmth+1)*1.6), 0, 18);
+  const fc = ['#ff6b6b','#ffd166','#f78fb3','#ffffff','#ff9f43'];
+  for (let i=0;i<nFlowers;i++){
+    const a = i*2.4, r = 6 + (i%3)*1.6;
+    const x = Math.cos(a)*(r+2), z = 7 + Math.sin(a)*r*0.6;
+    for (let k=0;k<5;k++){
+      const f = new THREE.Mesh(new THREE.SphereGeometry(0.09, 8, 6), mat(fc[(i+k)%fc.length]));
+      f.position.set(x + Math.cos(k*1.3)*0.25, 0.25 + (k%2)*0.08, z + Math.sin(k*1.3)*0.25); g.add(f);
+      box(g, 0.02,0.25,0.02, '#4f9a5a', f.position.x, 0.12, f.position.z);
+    }
+  }
+  // 四扇門
+  const angles = [-39,-13,13,39];
+  const portals = [];
+  ORDER.forEach((id, i) => {
+    const a = THREE.MathUtils.degToRad(angles[i]);
+    const p = new THREE.Group(); p.position.set(Math.sin(a)*6.5, 0, 6 - Math.cos(a)*6.5); faceTo(p, 0, 6); g.add(p);
+    const col = state.done[id] ? '#a8a8a8' : SC[id].color;
+    box(p, 0.18,2.5,0.18, col, -0.8,1.25,0); box(p, 0.18,2.5,0.18, col, 0.8,1.25,0); box(p, 1.78,0.2,0.18, col, 0,2.55,0);
+    const inner = new THREE.Mesh(new THREE.PlaneGeometry(1.42, 2.4),
+      new THREE.MeshBasicMaterial({ color: state.done[id] ? '#d8d8d8' : SC[id].color, transparent:true, opacity:0.55, side:THREE.DoubleSide }));
+    inner.position.y = 1.2; p.add(inner);
+    const lb = makeLabel(state.done[id] ? `✓ ${SC[id].name}` : SC[id].name, { h:0.38, bg: state.done[id] ? 'rgba(230,230,230,0.95)' : 'rgba(255,248,236,0.97)', border: col });
+    lb.position.y = 3.05; p.add(lb);
+    if (!state.done[id]){
+      inner.userData.kind = 'click';
+      inner.userData.onSelect = () => go(id);
+      w.interactive.push(inner);
+    }
+    portals.push(inner);
+  });
+  w.update = (dt, t) => { portals.forEach((m,i) => { if (m.userData.kind) m.material.opacity = 0.45 + Math.sin(t*2.5 + i)*0.15; }); };
+  w.onEnter = () => {
+    if (allDone) showEnding();
+    else if (!state.started){ state.started = true; showPanel({ ...UI.welcome, buttons:[{ label:'出發！', onClick: hidePanel }] }); }
+  };
+  return w;
+}
+function tempNow(){ return 20 + state.warmth*2; }
+function showEnding(){
+  const T = tempNow();
+  const lines = ORDER.map(k => `・${SC[k].name}：${(state.log.find(l => l.id===k)||{}).short}`).join('\n');
+  const feel = T >= 30 ? '今天的校園暖暖的。' : T >= 23 ? '有些地方變暖了，有些地方還有點冷。' : '今天的校園有點涼。';
+  showPanel({ tag:'放學', title:'放學鐘響了', color:'#E76F51',
+    body:`你今天的選擇：\n${lines}\n\n早上 20°C，放學時 ${T}°C。${feel}`,
+    buttons:[{ label:'想一想', onClick: () => showPanel({ tag:'放學', title:'想一想', color:'#E76F51',
+      body:'1. 今天哪一個選擇最難決定？當下是什麼讓你猶豫？\n\n2. 如果你是小恩，今天哪一刻你會記得最久？\n\n3. 有沒有哪一次，你心裡想做的跟你選的不一樣？',
+      buttons:[{ label:'再玩一次', onClick: resetGame }] }) }] });
+}
+function resetGame(){ state.warmth = 0; state.done = {}; state.log = []; state.started = false; go('hub', true); }
+
+function finishScene(id, opt, extra){
+  if (state.done[id]) return;
+  state.done[id] = true; state.warmth += opt.d;
+  state.log.push({ id, short: opt.short, d: opt.d });
+  showPanel({ tag: SC[id].name, title:'後來……', color: SC[id].color, body: opt.result,
+    buttons:[{ label:'回中庭', onClick: () => go('hub') }] });
+  extra && extra();
+}
+function choicePanel(id, c, after){
+  const s = SC[id];
+  showPanel({ tag: c.speaker ? `${s.name}｜${c.speaker}` : s.name, title: c.title || '你會怎麼做？', color: s.color, body: c.body,
+    buttons: s.options.map(o => ({ label:o.label, onClick: () => after(o) })) });
+}
+
+/* ======================== 教室 ======================== */
+function buildClassroom(){
+  const id = 'classroom', s = SC[id];
+  const w = newWorld({ sky:'#dfe9ef', spawn:{x:0,z:3.8,rot:0} });
+  const g = w.group;
+  room(w, 9, 10, 3.2, '#c8a97e', '#f3ede1');
+  const bb = textPlane(3.8, 1.25, (ctx,cw,ch) => {
+    ctx.fillStyle = '#2f5d4a'; ctx.fillRect(0,0,cw,ch); ctx.strokeStyle='#8b6a45'; ctx.lineWidth=24; ctx.strokeRect(0,0,cw,ch);
+    ctx.fillStyle = '#f4f1e8'; ctx.font = `700 ${ch*0.17}px ${FONT}`; ctx.textBaseline='top';
+    ctx.fillText('自然課：電池與燈泡', 50, 40); ctx.font = `500 ${ch*0.13}px ${FONT}`;
+    ctx.fillText('★ 四人一組，自己找組員', 50, ch*0.42); ctx.fillText('★ 每組一盒實驗器材', 50, ch*0.64);
+  });
+  bb.position.set(0, 1.75, -4.93); g.add(bb);
+  for (const z of [-2.5, 0, 2.5]) windowPane(g, -4.43, 1.7, z, 1.6, 1.3, Math.PI/2);
+  box(g, 0.9,2.1,0.05, '#9c6b3f', 4.42, 1.05, 3.6).rotation.y = Math.PI/2;
+  // 講桌
+  box(g, 1.4,0.82,0.65, '#8d6e63', -2.4,0.41,-3.9);
+  const teacher = makePerson({ name:'老師', shirt:'#6d8b74', pants:'#3d3d3d', h:1.6 }); teacher.position.set(-1.2,0,-4.2); faceTo(teacher, 0, 0); g.add(teacher); w.people.push(teacher);
+  // 組桌
+  const groupTable = (tx, tz) => { box(g, 1.3,0.05,0.8, '#c99a6b', tx,0.72,tz); for (const sx of [-0.6,0.6]) for (const sz of [-0.35,0.35]) box(g, 0.05,0.72,0.05, '#7a8a8f', tx+sx,0.36,tz+sz); };
+  const seat = (tx,tz,dx,dz,opts) => { const p = makePerson({ sit:true, ...opts }); p.position.set(tx+dx, 0, tz+dz); faceTo(p, tx, tz); chair(g, tx+dx*1.12, tz+dz*1.12, p.rotation.y); g.add(p); w.people.push(p); return p; };
+  const ours = { x:1.9, z:-1.2 };
+  groupTable(ours.x, ours.z);
+  const azhe = seat(ours.x, ours.z, -0.75, 0, { name:'阿哲', shirt:'#3a86ff' });
+  const pinyan = seat(ours.x, ours.z, 0.75, 0, { name:'品妍', shirt:'#ff70a6', hair:'#3b2416' });
+  chair(g, ours.x, ours.z+0.62, Math.PI); chair(g, ours.x, ours.z-0.62, 0);
+  groupTable(-1.9, -1.2);
+  seat(-1.9,-1.2,-0.75,0,{ name:'宇辰', shirt:'#ffbe0b' }); seat(-1.9,-1.2,0.75,0,{ shirt:'#8ac926' }); seat(-1.9,-1.2,0,-0.6,{ shirt:'#fb5607' }); seat(-1.9,-1.2,0,0.6,{ shirt:'#9b5de5', hair:'#4a2c1a' });
+  groupTable(-1.9, 1.6);
+  seat(-1.9,1.6,-0.75,0,{ shirt:'#00bbf9' }); seat(-1.9,1.6,0.75,0,{ shirt:'#f15bb5', hair:'#3b2416' }); seat(-1.9,1.6,0,-0.6,{ shirt:'#adb5bd' });
+  // 小恩
+  desk(g, 3.0, 2.2, 0); chair(g, 3.0, 2.75, Math.PI);
+  const xiaoen = makePerson({ name:'小恩', shirt:'#90a4ae', sit:true }); xiaoen.position.set(3.0, 0, 2.62); xiaoen.rotation.y = Math.PI; g.add(xiaoen); w.people.push(xiaoen);
+  xiaoen.userData.lookDown = true;
+  box(g, 0.2,0.05,0.07, '#e9c46a', 3.0, 0.75, 2.2);
+  // 器材盒
+  const kit = box(g, 0.36,0.18,0.26, '#3d8bfd', -2.4, 0.91, -3.9);
+  const tpos = new THREE.Vector3(ours.x, 0.84, ours.z);
+  const ring = targetRing(g, tpos); ring.visible = true; ring.position.y = 0.76;
+  addGrab(w, kit, { tag:'實驗器材盒', target:{ pos:tpos, r:0.9 }, restY:0.09, ring,
+    onDeliver: () => { ring.visible = false; say(azhe, '我們找宇辰啦！');
+      setTimeout(() => choicePanel(id, s.dialog, opt => {
+        say(azhe, null);
+        finishScene(id, opt, () => {
+          if (opt.d > 0){ xiaoen.userData.lookDown = false; xiaoen.userData.head.rotation.x = 0;
+            tween(xiaoen, new THREE.Vector3(ours.x, 0, ours.z - 0.55), 1.6, () => faceTo(xiaoen, ours.x, ours.z)); faceTo(xiaoen, ours.x, ours.z - 0.55); }
+          if (opt.short.startsWith('直接')) say(azhe, '……', '#dddddd');
+        });
+      }), 500); } });
+  w.onEnter = () => showPanel({ ...s.intro, color:s.color, body: s.intro.body + '\n\n▶ ' + s.task, buttons:[{ label:'開始', onClick: hidePanel }] });
+  return w;
+}
+
+/* ======================== 走廊 ======================== */
+function buildCorridor(){
+  const id = 'corridor', s = SC[id];
+  const w = newWorld({ sky:'#e6ecef', spawn:{x:0,z:8.5,rot:0} });
+  const g = w.group;
+  room(w, 4.2, 24, 3.2, '#b9c2c7', '#f1ece2');
+  for (let z = -10; z <= 10; z += 2.6) windowPane(g, -2.03, 1.75, z, 1.8, 1.2, Math.PI/2);
+  for (let z = -10; z <= 10; z += 2.6) box(g, 0.35,0.95,2.3, '#e9a96a', -1.88, 0.48, z);
+  const classes = ['五年一班','五年二班','五年三班','四年一班'];
+  classes.forEach((n,i) => {
+    const z = 7 - i*5;
+    const d = box(g, 0.05,2.1,1.0, '#9c6b3f', 2.06, 1.05, z);
+    const pl = textPlane(0.9, 0.28, (ctx,cw,ch) => { ctx.fillStyle='#fff'; ctx.fillRect(0,0,cw,ch); ctx.fillStyle='#333'; ctx.font=`700 ${ch*0.6}px ${FONT}`; ctx.textAlign='center'; ctx.textBaseline='middle'; ctx.fillText(n, cw/2, ch/2+3); });
+    pl.position.set(2.03, 2.4, z); pl.rotation.y = -Math.PI/2; g.add(pl);
+  });
+  // 樓梯口
+  for (let i=0;i<6;i++) box(g, 2.2, 0.18*(i+1), 0.32, '#a0a8ad', 0.6, 0.09*(i+1), -11.8 + i*0.32 - 0);
+  const pinyan = makePerson({ name:'品妍', shirt:'#ff70a6', hair:'#3b2416' }); pinyan.position.set(-0.9, 0, -10.6); faceTo(pinyan, 0, 8); g.add(pinyan); w.people.push(pinyan);
+  pinyan.userData.wave = true; say(pinyan, '快點啦！');
+  // 學弟與推車
+  const junior = makePerson({ name:'學弟', shirt:'#06d6a0', h:1.2 }); junior.position.set(0.7, 0, 2.6); faceTo(junior, 0.4, 3.6); g.add(junior); w.people.push(junior);
+  junior.userData.lookDown = true;
+  const cart = new THREE.Group(); cart.position.set(1.45, 0, 3.4); g.add(cart);
+  box(cart, 0.6,0.06,0.45, '#607d8b', 0,0.5,0); box(cart, 0.6,0.25,0.04, '#607d8b', 0,0.65,-0.21); box(cart, 0.6,0.25,0.04, '#607d8b', 0,0.65,0.21);
+  for (const sx of [-0.25,0.25]) for (const sz of [-0.18,0.18]) box(cart, 0.04,0.5,0.04, '#888', sx,0.25,sz);
+  box(cart, 0.4,0.15,0.3, '#ffd6a5', 0, 0.6, 0);
+  // 笑的人
+  const l1 = makePerson({ shirt:'#ef476f' }); l1.position.set(-1.45, 0, 4.4); faceTo(l1, 0.7, 2.6); g.add(l1);
+  const l2 = makePerson({ shirt:'#118ab2', hair:'#4a2c1a' }); l2.position.set(-1.5, 0, 3.7); faceTo(l2, 0.7, 2.6); g.add(l2);
+  w.people.push(l1, l2); say(l1, '哈哈哈', '#ffffff');
+  // 散落的簿子
+  const bookColors = ['#4cc9f0','#f72585','#b5179e','#7209b7','#4361ee','#ffbe0b','#fb5607'];
+  for (let i=0;i<9;i++){ const b = box(g, 0.21,0.02,0.29, bookColors[i%7], -0.4 + Math.random()*1.6, 0.011, 1.8 + Math.random()*1.8); b.rotation.y = Math.random()*3; }
+  const tpos = new THREE.Vector3(1.45, 0.62, 3.4);
+  const ring = targetRing(g, new THREE.Vector3(1.45,0,3.4)); ring.visible = false;
+  const notebooks = [];
+  let chosen = null, delivered = 0;
+  [[-0.6,1.6],[0.3,4.2],[1.2,1.9]].forEach(([x,z],i) => {
+    const b = box(g, 0.21,0.025,0.29, bookColors[i+2], x, 0.013, z);
+    notebooks.push(b);
+  });
+  const startTask = () => {
+    ring.visible = true;
+    notebooks.forEach((b,i) => addGrab(w, b, { tag:'作業簿', target:{ pos:tpos, r:0.75 }, restY:0.013, ring, stackY:0.03*i,
+      onDeliver: () => { delivered++; if (delivered === 3){ ring.visible = false; junior.userData.lookDown = false; say(junior, '謝謝……', '#ffffff');
+        setTimeout(() => finishScene(id, chosen), 600); } } }));
+  };
+  w.onEnter = () => choicePanel(id, { speaker:null, title: s.intro.title, body: s.intro.body }, opt => {
+    chosen = opt;
+    if (opt.help){
+      if (opt.callOut){ say(l1, '又不是我撞的', '#ffffff'); tween(l2, new THREE.Vector3(-0.3, 0, 3.4), 1.5); }
+      say(pinyan, null); pinyan.userData.wave = false; pinyan.userData.armR.rotation.z = 0;
+      showPanel({ tag:s.name, title:'撿作業簿', color:s.color, body: s.task, buttons:[{ label:'好', onClick: () => { hidePanel(); startTask(); } }] });
+    } else {
+      finishScene(id, opt);
+    }
+  });
+  return w;
+}
+
+/* ======================== 操場 ======================== */
+function buildPlayground(){
+  const id = 'playground', s = SC[id];
+  const w = newWorld({ sky:'#8fd3f2', spawn:{x:0,z:4.5,rot:0}, bounds:[-22,22,-22,22] });
+  w.fog = new THREE.Fog('#8fd3f2', 30, 70);
+  const g = w.group;
+  const grass = new THREE.Mesh(new THREE.PlaneGeometry(60, 60), mat('#79b85a'));
+  grass.rotation.x = -Math.PI/2; grass.userData.kind = 'floor'; g.add(grass); w.floors.push(grass);
+  const track = new THREE.Mesh(new THREE.RingGeometry(13, 16.5, 64), mat('#c0583f'));
+  track.rotation.x = -Math.PI/2; track.position.y = 0.01; track.scale.set(1.25, 1, 1); g.add(track);
+  for (let r = 13.7; r < 16.5; r += 0.7){
+    const ln = new THREE.Mesh(new THREE.RingGeometry(r, r+0.05, 96), mat('#ffffff'));
+    ln.rotation.x = -Math.PI/2; ln.position.y = 0.015; ln.scale.set(1.25,1,1); g.add(ln);
+  }
+  for (let i=0;i<14;i++){ const a = i/14*Math.PI*2; tree(g, Math.cos(a)*24, Math.sin(a)*24, 1.2); }
+  box(g, 40,10,4, '#f3e3c3', 0,5,-30);
+  box(g, 0.15,3,0.15, '#888', 8,1.5,-6); box(g, 1.2,0.8,0.05, '#fff', 8,3.2,-5.9);
+  const flag = box(g, 0.05,0.05,0.05, '#fff', 0,0,0); flag.visible = false;
+  // 人物
+  const xiaoen = makePerson({ name:'小恩', shirt:'#ffffff', pants:'#264653' }); xiaoen.position.set(0.3, 0, -0.2); g.add(xiaoen); xiaoen.userData.lookDown = true;
+  const senior = makePerson({ name:'宇翔學長', shirt:'#ffffff', pants:'#264653', h:1.55 }); senior.position.set(-1.3, 0, -0.9); faceTo(senior, 0.3, -0.2); g.add(senior);
+  senior.userData.armsCross = true; say(senior, '都是他啦！');
+  faceTo(xiaoen, -1.3, -0.9);
+  const m1 = makePerson({ shirt:'#ffffff', pants:'#264653', hair:'#3b2416' }); m1.position.set(1.7, 0, -1.3); faceTo(m1, 0.3, -0.2); g.add(m1);
+  const m2 = makePerson({ shirt:'#ffffff', pants:'#264653' }); m2.position.set(-0.3, 0, -2.0); faceTo(m2, 0.3, -0.2); g.add(m2);
+  const pe = makePerson({ name:'體育老師', shirt:'#264653', pants:'#222', h:1.65 }); pe.position.set(4.5, 0, -3); faceTo(pe, 0, 0); g.add(pe);
+  // 隔壁班在終點歡呼
+  for (let i=0;i<4;i++){ const o = makePerson({ shirt:'#ffd166', pants:'#555' }); o.position.set(-6 + i*0.7, 0, -6); o.userData.wave = true; g.add(o); w.people.push(o); }
+  w.people.push(xiaoen, senior, m1, m2, pe);
+  const baton = new THREE.Mesh(new THREE.CylinderGeometry(0.03,0.03,0.32,12), mat('#e63946'));
+  baton.position.set(0.9, 0.03, 0.5); baton.rotation.z = Math.PI/2; g.add(baton);
+  addGrab(w, baton, { tag:'接力棒', keep:true, restY:0.03,
+    onGrab: () => { say(senior, null); setTimeout(() => choicePanel(id, s.dialog, opt => finishScene(id, opt, () => {
+      if (opt.short.startsWith('找小恩')){ xiaoen.userData.lookDown = false; xiaoen.userData.head.rotation.x = 0; say(xiaoen, '好……', '#ffffff'); }
+      if (opt.short.startsWith('把棒子')){ tween(xiaoen, new THREE.Vector3(3, 0, -4), 3); }
+    })), 700); } });
+  w.onEnter = () => showPanel({ ...s.intro, color:s.color, body: s.intro.body + '\n\n▶ ' + s.task, buttons:[{ label:'開始', onClick: hidePanel }] });
+  return w;
+}
+
+/* ======================== 圖書室 ======================== */
+function buildLibrary(){
+  const id = 'library', s = SC[id];
+  const w = newWorld({ sky:'#e9e3d6', spawn:{x:-3.6,z:-2.3,rot:-Math.PI/2} });
+  const g = w.group;
+  room(w, 12, 12, 3.4, '#a47551', '#efe6d4');
+  for (const x of [-3.5, 0, 3.5]) windowPane(g, x, 1.9, 5.93, 2.0, 1.2, Math.PI);
+  const shelfZ = [-3.6, -1.0, 1.6];
+  const books = new THREE.InstancedMesh(BOX, new THREE.MeshLambertMaterial(), 900);
+  const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), col = new THREE.Color();
+  const palette = ['#8d2f2f','#2f5d8d','#3f7d4f','#c9a227','#6d4c8d','#d9732c','#2c8d86','#b23a6e'];
+  let n = 0;
+  const gapX = 2.0, gapLevel = 2;
+  shelfZ.forEach((z, si) => {
+    const sg = new THREE.Group(); g.add(sg);
+    box(sg, 4.6, 0.05, 0.5, '#7b5634', 1.2, 2.02, z);
+    for (const x of [-1.1, 3.5]) box(sg, 0.05, 2.0, 0.5, '#7b5634', x, 1.0, z);
+    box(sg, 4.6, 2.0, 0.03, '#6a4a2c', 1.2, 1.0, z);
+    const levels = [0.05, 0.53, 1.01, 1.49];
+    levels.forEach((ly, li) => {
+      box(sg, 4.6, 0.04, 0.5, '#7b5634', 1.2, ly, z);
+      for (const side of [-1, 1]){
+        let x = -1.05;
+        while (x < 3.4 && n < 900){
+          const bw = 0.04 + Math.random()*0.04, bh = 0.28 + Math.random()*0.14;
+          if (si === 1 && li === gapLevel && side === -1 && Math.abs(x - gapX) < 0.12){ x += 0.24; continue; }
+          if (Math.random() < 0.06){ x += 0.1; continue; }
+          m4.compose(new THREE.Vector3(x + bw/2, ly + 0.02 + bh/2, z + side*0.12), q, new THREE.Vector3(bw, bh, 0.2));
+          books.setMatrixAt(n, m4); books.setColorAt(n, col.set(palette[(Math.random()*palette.length)|0])); n++;
+          x += bw + 0.004;
+        }
+      }
+    });
+  });
+  books.count = n; g.add(books);
+  const rowLb = (t, z) => { const lb = makeLabel(t, { h:0.16 }); lb.position.set(-1.3, 2.35, z); g.add(lb); };
+  rowLb('第一排', shelfZ[0]); rowLb('第二排', shelfZ[1]); rowLb('第三排', shelfZ[2]);
+  // 櫃台與桌子
+  box(g, 2.0, 0.95, 0.7, '#8d6e63', -4.2, 0.48, -4.8);
+  const lib = makePerson({ name:'圖書老師', shirt:'#b5838d', pants:'#444', hair:'#3b2416', h:1.6 }); lib.position.set(-4.2, 0, -5.4); faceTo(lib, -4, 0); g.add(lib);
+  box(g, 1.8,0.05,1.0, '#c99a6b', -4.0,0.72,2.6); for (const sx of [-0.8,0.8]) for (const sz of [-0.4,0.4]) box(g, 0.05,0.72,0.05, '#7a8a8f', -4+sx,0.36,2.6+sz);
+  const reader = makePerson({ sit:true, shirt:'#90be6d' }); reader.position.set(-4.0, 0, 3.3); faceTo(reader, -4, 2.6); g.add(reader); chair(g, -4.0, 3.4, reader.rotation.y);
+  // 阿哲（第二排後面）、小恩（第三排後面）
+  const azhe = makePerson({ name:'阿哲', shirt:'#3a86ff' }); azhe.position.set(2.3, 0, 0.3); faceTo(azhe, 1.4, 0.3); g.add(azhe);
+  const mi = makePerson({ name:'小米', shirt:'#ffbe0b', hair:'#4a2c1a' }); mi.position.set(1.4, 0, 0.3); faceTo(mi, 2.3, 0.3); g.add(mi);
+  const xiaoen = makePerson({ name:'小恩', shirt:'#90a4ae' }); xiaoen.position.set(2.0, 0, 2.6); faceTo(xiaoen, 2.0, 1.6); g.add(xiaoen); xiaoen.userData.lookDown = true;
+  box(xiaoen, 0.22,0.28,0.04, '#2f5d8d', 0, 0.98, 0.2);
+  w.people.push(lib, reader, azhe, mi, xiaoen);
+  // 目標書
+  const target = box(g, 0.07, 0.34, 0.21, '#ffd166', gapX, 1.01 + 0.02 + 0.17, shelfZ[1] - 0.12, '#664400');
+  addGrab(w, target, { tag:'《昆蟲的家》', keep:true, restY:0.1,
+    onGrab: () => { say(azhe, '小恩超怪的……', '#ffffff'); say(mi, '對啊……', '#ffffff');
+      setTimeout(() => choicePanel(id, s.dialog, opt => finishScene(id, opt, () => {
+        say(mi, null);
+        if (opt.short.startsWith('提醒')){ say(azhe, '……', '#dddddd'); tween(xiaoen, new THREE.Vector3(-1.8, 0, 2.6), 2.5); }
+        else if (opt.short.startsWith('去找小恩')){ say(azhe, null); xiaoen.userData.lookDown = false; xiaoen.userData.head.rotation.x = 0; say(xiaoen, '好啊。', '#ffffff'); }
+        else say(azhe, null);
+      })), 900); } });
+  w.onEnter = () => showPanel({ ...s.intro, color:s.color, body: s.intro.body + '\n\n▶ ' + s.task, buttons:[{ label:'開始', onClick: hidePanel }] });
+  return w;
+}
+
+const BUILDERS = { hub:buildHub, classroom:buildClassroom, corridor:buildCorridor, playground:buildPlayground, library:buildLibrary };
+
+/* ======================== 切換環境 ======================== */
+let world = null, busy = false, worldId = null;
+const fadeMat = new THREE.MeshBasicMaterial({ color:0x000000, transparent:true, opacity:0, depthTest:false, depthWrite:false, side:THREE.BackSide });
+const fadeMesh = new THREE.Mesh(new THREE.SphereGeometry(0.4, 16, 12), fadeMat);
+fadeMesh.renderOrder = 9999; fadeMesh.visible = false; camera.add(fadeMesh);
+let fade = null;
+function fadeTo(target, ms){ return new Promise(res => { fade = { from: fadeMat.opacity, to: target, t:0, dur: ms/1000, res }; fadeMesh.visible = true; }); }
+
+async function go(id, force=false){
+  if (busy && !force) return;
+  busy = true;
+  await fadeTo(1, 300);
+  releaseAll(true);
+  hidePanel();
+  if (world){ scene.remove(world.group); }
+  tweens.length = 0;
+  world = BUILDERS[id](); worldId = id;
+  scene.add(world.group);
+  scene.background = new THREE.Color(world.sky);
+  scene.fog = world.fog || null;
+  respawn();
+  await fadeTo(0, 300);
+  fadeMesh.visible = false;
+  busy = false;
+  world.onEnter && world.onEnter();
+}
+function respawn(){
+  if (!world) return;
+  const s = world.spawn;
+  player.position.set(0,0,0); player.rotation.set(0, s.rot, 0); yaw = s.rot;
+  player.updateMatrixWorld(true);
+  const cw = camera.getWorldPosition(V());
+  player.position.x += s.x - cw.x; player.position.z += s.z - cw.z;
+}
+function teleport(p){
+  player.updateMatrixWorld(true);
+  const cw = camera.getWorldPosition(V());
+  player.position.x += p.x - cw.x; player.position.z += p.z - cw.z;
+}
+function snapTurn(a){
+  player.updateMatrixWorld(true);
+  const cw = camera.getWorldPosition(V());
+  player.position.sub(cw).applyAxisAngle(UP, a).add(cw);
+  player.rotation.y += a; yaw = player.rotation.y;
+}
+
+/* ======================== Tween ======================== */
+const tweens = [];
+function tween(obj, to, dur=0.6, done){ tweens.push({ obj, from: obj.position.clone(), to: to.clone(), t:0, dur, done }); }
+
+/* ======================== 抓取 ======================== */
+const deskCtrl = { isDesk:true, userData:{ holding:null } };
+function grab(ctrl, obj){
+  if (ctrl.userData.holding || obj.userData.kind !== 'grab') return;
+  obj.userData.kind = 'held';
+  ctrl.userData.holding = obj;
+  if (ctrl.isDesk){ camera.add(obj); obj.position.set(0.22, -0.22, -0.6); }
+  else { ctrl.add(obj); obj.position.set(0, -0.02, -0.12); }
+  obj.rotation.set(0, 0, 0);
+  if (obj.userData.tagLabel) obj.userData.tagLabel.visible = false;
+  const gr = obj.userData.grab;
+  if (gr.ring) gr.ring.visible = true;
+  if (gr.onGrab){ const f = gr.onGrab; gr.onGrab = null; f(); }
+  if (gr.keep) setTimeout(() => { if (ctrl.userData.holding === obj){ ctrl.userData.holding = null; obj.parent && obj.parent.remove(obj); } }, 900);
+}
+function release(ctrl){
+  const obj = ctrl.userData.holding; if (!obj) return;
+  ctrl.userData.holding = null;
+  const gr = obj.userData.grab;
+  world.group.attach(obj);
+  if (gr.keep){ world.group.remove(obj); return; }
+  let ok = false;
+  if (gr.target){
+    const tp = gr.target.pos;
+    if (ctrl.isDesk){ const cw = camera.getWorldPosition(V()); ok = Math.hypot(cw.x - tp.x, cw.z - tp.z) < 2.4; }
+    else ok = obj.getWorldPosition(V()).distanceTo(tp) < gr.target.r;
+  }
+  obj.rotation.set(0, obj.rotation.y, 0);
+  if (ok){
+    obj.userData.kind = null;
+    obj.rotation.set(0, (Math.random()-0.5)*0.4, 0);
+    tween(obj, new THREE.Vector3(gr.target.pos.x + (Math.random()-0.5)*0.08, gr.target.pos.y + (gr.stackY||0), gr.target.pos.z + (Math.random()-0.5)*0.06), 0.3);
+    gr.onDeliver && gr.onDeliver(obj);
+  } else {
+    obj.userData.kind = 'grab';
+    if (obj.userData.tagLabel) obj.userData.tagLabel.visible = true;
+    const p = obj.position.clone();
+    if (ctrl.isDesk){ const cw = camera.getWorldPosition(V()); const f = new THREE.Vector3(-Math.sin(yaw), 0, -Math.cos(yaw)); p.set(cw.x + f.x*0.8, p.y, cw.z + f.z*0.8); }
+    tween(obj, new THREE.Vector3(p.x, gr.restY ?? 0.05, p.z), 0.35);
+  }
+}
+function releaseAll(drop){
+  for (const c of [...controllers, deskCtrl]){
+    const o = c.userData.holding;
+    if (o){ c.userData.holding = null; o.parent && o.parent.remove(o); }
+  }
+}
+
+/* ======================== 射線 ======================== */
+const raycaster = new THREE.Raycaster();
+function targets(){
+  const list = [];
+  if (panel.mesh.visible) list.push(panel.mesh);
+  if (!world) return list;
+  for (const o of world.interactive) if (o.userData.kind && o.parent && o.visible) list.push(o);
+  if (!panel.mesh.visible) list.push(...world.floors);
+  return list;
+}
+function kindOf(o){ while (o && !o.userData.kind) o = o.parent; return o; }
+function pick(){
+  if (busy) return null;
+  const hits = raycaster.intersectObjects(targets(), false);
+  for (const h of hits){
+    const o = kindOf(h.object); if (!o) continue;
+    return { obj:o, kind:o.userData.kind, point:h.point, uv:h.uv, dist:h.distance };
+  }
+  return null;
+}
+function act(h, ctrl){
+  if (!h) return;
+  if (h.kind === 'panel') h.obj.userData.panel.click(h.uv);
+  else if (h.kind === 'click') h.obj.userData.onSelect();
+  else if (h.kind === 'grab') grab(ctrl, h.obj);
+  else if (h.kind === 'floor' && !ctrl.userData.holding) teleport(h.point);
+}
+
+/* ======================== VR 手把 ======================== */
+const controllers = [];
+const factory = new XRControllerModelFactory();
+for (let i=0;i<2;i++){
+  const c = renderer.xr.getController(i);
+  c.userData = { holding:null, hit:null, btn:null, turnLatch:false };
+  const lineGeo = new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(0,0,0), new THREE.Vector3(0,0,-1)]);
+  const line = new THREE.Line(lineGeo, new THREE.LineBasicMaterial({ color:0xffffff, transparent:true, opacity:0.8 }));
+  line.scale.z = 4; c.add(line); c.userData.line = line;
+  const ret = new THREE.Mesh(new THREE.RingGeometry(0.12, 0.17, 32), new THREE.MeshBasicMaterial({ color:ACCENT, side:THREE.DoubleSide }));
+  ret.rotation.x = -Math.PI/2; ret.visible = false; scene.add(ret); c.userData.reticle = ret;
+  c.addEventListener('connected', e => { c.userData.input = e.data; line.visible = e.data.targetRayMode === 'tracked-pointer'; });
+  c.addEventListener('disconnected', () => { c.userData.input = null; });
+  c.addEventListener('selectstart', () => {
+    if (c.userData.holding) return;
+    const h = c.userData.hit;
+    if (h && h.kind === 'grab'){ grab(c, h.obj); c.userData.btn = 'select'; }
+    else act(h, c);
+  });
+  c.addEventListener('selectend', () => { if (c.userData.btn === 'select'){ c.userData.btn = null; release(c); } });
+  c.addEventListener('squeezestart', () => {
+    if (c.userData.holding) return;
+    let h = c.userData.hit;
+    if (!h || h.kind !== 'grab'){
+      const cp = c.getWorldPosition(V()); let best = null, bd = 0.35;
+      for (const o of (world ? world.grabbables : [])){ if (o.userData.kind !== 'grab') continue; const d = o.getWorldPosition(V()).distanceTo(cp); if (d < bd){ bd = d; best = o; } }
+      h = best ? { obj:best, kind:'grab' } : null;
+    }
+    if (h && h.kind === 'grab'){ grab(c, h.obj); c.userData.btn = 'squeeze'; }
+  });
+  c.addEventListener('squeezeend', () => { if (c.userData.btn === 'squeeze'){ c.userData.btn = null; release(c); } });
+  player.add(c);
+  const grip = renderer.xr.getControllerGrip(i);
+  grip.add(factory.createControllerModel(grip));
+  player.add(grip);
+  controllers.push(c);
+}
+function updateControllers(){
+  let panelUv = null;
+  for (const c of controllers){
+    const ret = c.userData.reticle; ret.visible = false;
+    if (!c.userData.input || c.userData.input.targetRayMode !== 'tracked-pointer'){ c.userData.hit = null; continue; }
+    raycaster.setFromXRController(c);
+    const h = pick(); c.userData.hit = h;
+    c.userData.line.scale.z = h ? Math.min(h.dist, 6) : 4;
+    if (h && h.kind === 'panel') panelUv = h.uv;
+    if (h && h.kind === 'floor' && !c.userData.holding){ ret.position.copy(h.point); ret.position.y += 0.01; ret.visible = true; }
+  }
+  if (panel.mesh.visible) panel.setHover(panelUv);
+}
+function readSticks(){
+  const session = renderer.xr.getSession(); if (!session) return;
+  for (const src of session.inputSources){
+    const gp = src.gamepad; if (!gp) continue;
+    const ax = gp.axes.length >= 4 ? gp.axes[2] : gp.axes[0];
+    const key = src.handedness;
+    const latch = turnLatch[key];
+    if (Math.abs(ax) > 0.7 && !latch){ snapTurn(ax > 0 ? -Math.PI/6 : Math.PI/6); turnLatch[key] = true; }
+    else if (Math.abs(ax) < 0.3) turnLatch[key] = false;
+  }
+}
+const turnLatch = {};
+
+/* ======================== 電腦模式 ======================== */
+let yaw = 0, pitch = 0, drag = null, desktop = false;
+const keys = {};
+const mouse = new THREE.Vector2();
+window.addEventListener('keydown', e => { keys[e.code] = true; });
+window.addEventListener('keyup', e => { keys[e.code] = false; });
+const cv = renderer.domElement;
+cv.addEventListener('pointerdown', e => { drag = { x:e.clientX, y:e.clientY, moved:0 }; });
+cv.addEventListener('pointermove', e => {
+  mouse.set(e.clientX/innerWidth*2-1, -(e.clientY/innerHeight)*2+1);
+  if (!drag) return;
+  const dx = e.clientX - drag.x, dy = e.clientY - drag.y; drag.moved += Math.abs(dx)+Math.abs(dy);
+  drag.x = e.clientX; drag.y = e.clientY;
+  if (drag.moved > 6){ yaw -= dx*0.005; pitch = THREE.MathUtils.clamp(pitch - dy*0.005, -1.2, 1.2); }
+});
+cv.addEventListener('pointerup', e => {
+  const wasClick = drag && drag.moved <= 6; drag = null;
+  if (!wasClick || renderer.xr.isPresenting) return;
+  mouse.set(e.clientX/innerWidth*2-1, -(e.clientY/innerHeight)*2+1);
+  raycaster.setFromCamera(mouse, camera);
+  const h = pick();
+  if (deskCtrl.userData.holding){ if (h && h.kind === 'panel') act(h, deskCtrl); else release(deskCtrl); return; }
+  act(h, deskCtrl);
+});
+function updateDesktop(dt){
+  player.rotation.y = yaw; camera.rotation.set(pitch, 0, 0);
+  const f = (keys.KeyW||keys.ArrowUp?1:0) - (keys.KeyS||keys.ArrowDown?1:0);
+  const r = (keys.KeyD||keys.ArrowRight?1:0) - (keys.KeyA||keys.ArrowLeft?1:0);
+  if ((f || r) && world){
+    const sp = 2.2*dt;
+    player.position.x += (-Math.sin(yaw)*f + Math.cos(yaw)*r)*sp;
+    player.position.z += (-Math.cos(yaw)*f - Math.sin(yaw)*r)*sp;
+    const b = world.bounds;
+    player.position.x = THREE.MathUtils.clamp(player.position.x, b[0], b[1]);
+    player.position.z = THREE.MathUtils.clamp(player.position.z, b[2], b[3]);
+  }
+  raycaster.setFromCamera(mouse, camera);
+  const h = pick();
+  panel.setHover(h && h.kind === 'panel' ? h.uv : null);
+  cv.style.cursor = h && h.kind !== 'floor' ? 'pointer' : 'default';
+}
+
+/* ======================== 主迴圈 ======================== */
+let last = performance.now(), elapsed = 0;
+let needRespawn = false;
+renderer.setAnimationLoop(() => {
+  const now = performance.now(), dt = Math.min((now - last)/1000, 0.05); last = now; elapsed += dt; const t = elapsed;
+  if (fade){ fade.t += dt; const k = Math.min(fade.t/fade.dur, 1); fadeMat.opacity = fade.from + (fade.to - fade.from)*k; if (k >= 1){ const r = fade.res; fade = null; r(); } }
+  for (let i = tweens.length-1; i >= 0; i--){
+    const tw = tweens[i]; tw.t += dt; const k = Math.min(tw.t/tw.dur, 1), e = k<0.5 ? 2*k*k : 1-Math.pow(-2*k+2,2)/2;
+    tw.obj.position.lerpVectors(tw.from, tw.to, e);
+    if (k >= 1){ tweens.splice(i,1); tw.done && tw.done(); }
+  }
+  if (world){
+    world.update && world.update(dt, t);
+    animPeople(world.people, t);
+    for (const o of world.grabbables){ if (o.userData.kind === 'grab'){ const k = 0.25 + 0.25*Math.sin(t*4); o.material.emissive.setRGB(k, k*0.75, 0.1); } else if (o.material.emissive) o.material.emissive.setRGB(0,0,0); }
+    for (const o of world.grabbables){ const r = o.userData.grab.ring; if (r && r.visible) r.material.opacity = 0.55 + 0.35*Math.sin(t*5); }
+  }
+  if (renderer.xr.isPresenting){
+    if (needRespawn){ needRespawn = false; respawn(); if (panel.mesh.visible) placePanel(); }
+    readSticks(); updateControllers();
+  } else if (desktop) updateDesktop(dt);
+  if (panel.mesh.visible){
+    const cp = camera.getWorldPosition(V());
+    if (cp.distanceTo(panel.mesh.position) > 3.2) placePanel();
+  }
+  renderer.render(scene, camera);
+});
+
+/* ======================== 開始畫面 ======================== */
+const overlay = document.getElementById('overlay'), vrBtn = document.getElementById('vrBtn'), deskBtn = document.getElementById('deskBtn'), msg = document.getElementById('msg');
+const ALLTEXT = JSON.stringify(SC) + JSON.stringify(UI) + '莒光國小自然課電池與燈泡四人一組每組一盒實驗器材老師宇辰品妍阿哲小恩學弟宇翔學長體育老師圖書老師小米第一二三排五年一班二班三班四年一班哈快點啦謝謝都是他啦好啊對啊又不是我撞的出發開始回中庭想一想再玩一次放學鐘響了今天的選擇早上放學時校園暖暖有些地方變暖還有點冷涼✓…《》°C0123456789：';
+const fontsReady = Promise.race([
+  Promise.all([document.fonts.load(`700 40px "Noto Sans TC"`, ALLTEXT), document.fonts.load(`500 40px "Noto Sans TC"`, ALLTEXT)]).catch(()=>{}),
+  new Promise(r => setTimeout(r, 4000))
+]);
+let started = false;
+async function start(){
+  await fontsReady;
+  if (!started){ started = true; await go('hub', true); }
+}
+fontsReady.then(async () => {
+  if (navigator.xr && await navigator.xr.isSessionSupported('immersive-vr').catch(() => false)){
+    vrBtn.disabled = false; vrBtn.textContent = '進入 VR';
+  } else {
+    vrBtn.textContent = '這台裝置不支援 VR';
+    msg.textContent = '要用 VR 玩，請在 Quest 2 的瀏覽器打開這個網址。';
+  }
+});
+vrBtn.addEventListener('click', async () => {
+  try {
+    const session = await navigator.xr.requestSession('immersive-vr', { optionalFeatures:['local-floor','bounded-floor'] });
+    await renderer.xr.setSession(session);
+    overlay.style.display = 'none'; desktop = false;
+    document.getElementById('hint').style.display = 'none'; document.getElementById('cross').style.display = 'none';
+    camera.rotation.set(0,0,0);
+    needRespawn = true;
+    await start();
+    session.addEventListener('end', () => { overlay.style.display = 'flex'; camera.position.set(0,1.35,0); camera.rotation.set(0,0,0); });
+  } catch (err){ msg.textContent = '無法進入 VR：' + err.message; }
+});
+deskBtn.addEventListener('click', async () => {
+  overlay.style.display = 'none'; desktop = true;
+  document.getElementById('hint').style.display = 'block';
+  camera.position.set(0,1.35,0); pitch = 0;
+  await start();
+});
+window.__game = { go, state, get world(){ return world; }, panel, act, pick, raycaster, camera, deskCtrl, grab, release };
+</script>
+</body>
+</html>
