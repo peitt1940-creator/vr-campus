@@ -18,6 +18,9 @@
   #card ul{margin:0;padding-left:20px;font-size:15px;line-height:1.7}
   .btn{display:block;width:100%;font:700 20px inherit;font-family:inherit;padding:14px;border-radius:14px;border:0;cursor:pointer;margin-top:12px}
   #vrBtn{background:#2A9D8F;color:#fff}
+  #micBtn{background:#F4A261;color:#fff}
+  #micBtn:disabled{background:#cfe9e4;color:#2A9D8F}
+  #cross{position:fixed;left:50%;top:50%;width:12px;height:12px;margin:-6px 0 0 -6px;border-radius:50%;border:2px solid #fff;box-shadow:0 0 0 1px rgba(0,0,0,.4);display:none;z-index:5;pointer-events:none}
   #vrBtn:disabled{background:#b9c4c2;cursor:not-allowed}
   #deskBtn{background:#E8F4F1;color:#2A9D8F;border:3px solid #2A9D8F}
   #msg{font-size:14px;color:#b5523b;margin-top:10px;min-height:1em}
@@ -34,22 +37,27 @@
 <div id="overlay"><div id="card">
   <h1>VR 好好說話練習場</h1>
   <p class="sub">今天在教室、走廊、操場、安親班，會遇到 6 件讓人生氣的事。</p>
+  <button id="micBtn" class="btn">① 開啟麥克風（偵測說話音量）</button>
   <button id="vrBtn" class="btn" disabled>載入中…</button>
   <button id="deskBtn" class="btn">用電腦試玩</button>
   <div id="msg"></div>
   <h2>Quest 手把操作</h2>
   <ul>
     <li>指著按鈕按扳機：選擇</li>
+    <li>看向或指著對方身上的「?」：找線索</li>
+    <li>要說話時：按住扳機說，說完放開</li>
     <li>指著地板按扳機：瞬間移動</li>
     <li>搖桿往左右推：轉向</li>
   </ul>
   <h2>電腦操作</h2>
   <ul>
-    <li>點按鈕：選擇</li>
+    <li>點按鈕：選擇；點「?」或用畫面中間的圈圈對準：找線索</li>
+    <li>要說話時：按住空白鍵說，說完放開</li>
     <li>按住滑鼠拖曳：轉頭看；W A S D：走路</li>
   </ul>
 </div></div>
-<div id="hint">拖曳轉頭｜WASD 走路｜點擊選擇</div>
+<div id="hint">拖曳轉頭｜WASD 走路｜點擊選擇｜按住空白鍵說話｜中間的圈圈對準「?」找線索</div>
+<div id="cross"></div>
 
 <script type="module">
 import * as THREE from 'three';
@@ -517,19 +525,51 @@ const TYPES = {
   ask:   { name:'先問清楚',       calm: 2, clear: 1 },
   talk:  { name:'好好講出來',     calm: 2, clear: 2 }
 };
+const SPEAK = { ask:true, talk:true };
 const PLACE = { classroom:'教室', corridor:'走廊', playground:'操場', anqin:'安親班' };
-const ROUND = 6, LOCK_MS = 3000;
+const ROUND = 6, BREATH_MS = 3000, ESC_SEC = 6, LOUD_X = 2.0;
+const FACE = {
+  acc:['他的眼睛睜得很大，好像嚇了一跳。','他的臉有點紅，看起來很慌張。','他張著嘴，好像想說什麼又說不出來。'],
+  int:['他的嘴角往上翹，在偷笑。','他一直盯著你，在等你的反應。','他跟旁邊的人交換了一個眼神。']
+};
+const TAUNT = {
+  int:['你看什麼看？','怎樣？要哭了喔？','哈哈，生氣了！','不爽喔？'],
+  acc:['呃……怎麼了嗎？','你……還好嗎？','我是不是做錯什麼了？']
+};
 const state = { round:[], idx:0, log:[], seen:[], finished:false };
 const shuffle = a => { a = a.slice(); for (let i=a.length-1;i>0;i--){ const j = Math.random()*(i+1)|0; [a[i],a[j]] = [a[j],a[i]]; } return a; };
+const pickOne = a => a[Math.random()*a.length|0];
 function pickRound(){
   let pool = BANK.filter(s => !state.seen.includes(s.id));
   if (pool.length < ROUND){ state.seen = []; pool = BANK.slice(); }
   const picks = shuffle(pool).slice(0, ROUND);
   picks.forEach(s => state.seen.push(s.id));
-  return picks.map(sc => ({ sc, intent: Math.random() < 0.5 ? 'acc' : 'int', opts: shuffle(sc.o) }));
+  return picks.map(sc => ({ sc, intent: Math.random() < 0.5 ? 'acc' : 'int', opts: shuffle(sc.o), face:null, attempts:[] }));
 }
 
-/* ======================== 面板（情境卡＋深呼吸鎖） ======================== */
+/* ======================== 麥克風（只量音量） ======================== */
+const mic = { ok:false, an:null, buf:null, ac:null, base:0, level:0, speaking:false, frames:[] };
+async function enableMic(){
+  const st = await navigator.mediaDevices.getUserMedia({ audio:{ echoCancellation:false, noiseSuppression:false, autoGainControl:false } });
+  const ac = new (window.AudioContext || window.webkitAudioContext)();
+  const an = ac.createAnalyser(); an.fftSize = 1024;
+  ac.createMediaStreamSource(st).connect(an);
+  Object.assign(mic, { ok:true, an, ac, buf:new Float32Array(an.fftSize) });
+}
+function micRms(){
+  mic.an.getFloatTimeDomainData(mic.buf);
+  let s = 0; for (const v of mic.buf) s += v*v;
+  return Math.sqrt(s / mic.buf.length);
+}
+function analyzeSpeech(frames, base){
+  const thr = base ? Math.max(0.006, base*0.35) : 0.01;
+  const voiced = frames.filter(f => f.r > thr);
+  const sec = voiced.reduce((a,f) => a + f.dt, 0);
+  const avg = voiced.length ? voiced.reduce((a,f) => a + f.r, 0)/voiced.length : 0;
+  return { sec, avg };
+}
+
+/* ======================== 面板 ======================== */
 class Panel {
   constructor(w=1.35){
     this.w = w; this.W = 1024; this.H = 400;
@@ -538,23 +578,27 @@ class Panel {
     this.mesh = new THREE.Mesh(new THREE.PlaneGeometry(1,1), new THREE.MeshBasicMaterial({ transparent:true, depthWrite:false, depthTest:false }));
     this.mesh.userData.kind = 'panel'; this.mesh.userData.panel = this;
     this.mesh.renderOrder = 900; this.mesh.visible = false;
-    this.hover = -1; this.lockEnd = 0; this.lastDraw = 0;
+    this.hover = -1; this.lastDraw = 0; this.lastLocked = false;
   }
-  locked(){ return performance.now() < this.lockEnd; }
+  locked(){ return !!(this.c && this.c.ready && !this.c.ready()); }
   set(c){
     this.c = c; this.hover = -1;
-    this.lockEnd = c.lockMs ? performance.now() + c.lockMs : 0;
-    this.wasLocked = !!c.lockMs;
     const ctx = this.ctx, W = this.W, pad = 60, inner = W - pad*2;
     let y = pad;
-    const L = { title:[], body:[], note:[], btns:[], bars:[] };
+    const L = { title:[], body:[], note:[], btns:[], clues:[] };
     if (c.tag){ L.tagY = y; y += 70; }
     if (c.title){ ctx.font = `700 60px ${FONT}`; L.title = wrap(ctx, c.title, inner); L.titleY = y; y += L.title.length*76 + 14; }
+    if (c.big){ ctx.font = `700 54px ${FONT}`; L.big = wrap(ctx, c.big, inner - 60); y += 10; L.bigY = y; y += L.big.length*72 + 50; }
     if (c.body){ ctx.font = `500 42px ${FONT}`; L.body = wrap(ctx, c.body, inner); L.bodyY = y; y += L.body.length*62; }
-    if (c.clue){ ctx.font = `700 40px ${FONT}`; L.clue = wrap(ctx, '你注意到：' + c.clue, inner - 40); y += 24; L.clueY = y; y += L.clue.length*58 + 36; }
+    if (c.clues){
+      ctx.font = `700 38px ${FONT}`;
+      const items = c.clues.length ? c.clues.map(t => '・' + t) : ['看向對方身上的黃色「?」，找出線索。'];
+      items.forEach(t => L.clues.push(...wrap(ctx, t, inner - 40)));
+      y += 24; L.cluesY = y; y += L.clues.length*56 + 36;
+    }
     if (c.bars){ y += 20; L.barsY = y; y += c.bars.length*86; }
     if (c.note){ ctx.font = `500 36px ${FONT}`; L.note = wrap(ctx, c.note, inner); y += 16; L.noteY = y; y += L.note.length*54; }
-    if (c.lockMs){ y += 24; L.breathY = y; y += 150; }
+    if (c.breath || c.meter){ y += 24; L.widgetY = y; y += 150; }
     y += 30;
     ctx.font = `700 40px ${FONT}`;
     (c.buttons||[]).forEach(b => {
@@ -573,8 +617,8 @@ class Panel {
     this.draw();
   }
   draw(){
-    const { ctx, W, H, L, c } = this, pad = 60, col = c.color || ACCENT;
-    const lock = this.locked();
+    const { ctx, W, L, c } = this, H = this.H, pad = 60, col = c.color || ACCENT;
+    const lock = this.locked(); this.lastLocked = lock;
     this.lastDraw = performance.now();
     ctx.clearRect(0,0,W,H);
     rr(ctx, 6,6,W-12,H-12, 40); ctx.fillStyle = '#FFF8EC'; ctx.fill();
@@ -587,13 +631,17 @@ class Panel {
     }
     ctx.fillStyle = '#3A3226'; ctx.font = `700 60px ${FONT}`;
     L.title.forEach((l,i) => ctx.fillText(l, pad, L.titleY + i*76));
+    if (L.big){
+      rr(ctx, pad, L.bigY - 16, W - pad*2, L.big.length*72 + 32, 20); ctx.fillStyle = '#E8F4F1'; ctx.fill();
+      ctx.fillStyle = '#1f4f47'; ctx.font = `700 54px ${FONT}`;
+      L.big.forEach((l,i) => ctx.fillText(l, pad + 30, L.bigY + i*72));
+    }
     ctx.fillStyle = '#4a4036'; ctx.font = `500 42px ${FONT}`;
     L.body.forEach((l,i) => ctx.fillText(l, pad, L.bodyY + i*62));
-    if (L.clue){
-      const h = L.clue.length*58 + 28;
-      rr(ctx, pad, L.clueY - 14, W - pad*2, h, 18); ctx.fillStyle = '#FFF0C2'; ctx.fill();
-      ctx.fillStyle = '#6b4e00'; ctx.font = `700 40px ${FONT}`;
-      L.clue.forEach((l,i) => ctx.fillText(l, pad + 20, L.clueY + i*58));
+    if (c.clues){
+      rr(ctx, pad, L.cluesY - 14, W - pad*2, L.clues.length*56 + 28, 18); ctx.fillStyle = '#FFF0C2'; ctx.fill();
+      ctx.fillStyle = '#6b4e00'; ctx.font = `700 38px ${FONT}`;
+      L.clues.forEach((l,i) => ctx.fillText(l, pad + 20, L.cluesY + i*56));
     }
     if (c.bars){
       c.bars.forEach((b,i) => {
@@ -606,39 +654,64 @@ class Panel {
       });
     }
     if (L.note.length){ ctx.fillStyle = '#6b5f52'; ctx.font = `500 36px ${FONT}`; L.note.forEach((l,i) => ctx.fillText(l, pad, L.noteY + i*54)); }
-    if (c.lockMs){
-      const y = L.breathY, left = Math.max(0, this.lockEnd - performance.now());
-      const k = 1 - left / c.lockMs;
-      const inhale = k < 0.5, r = lock ? 28 + 34*Math.sin(Math.min(k,1)*Math.PI) : 40;
-      ctx.beginPath(); ctx.arc(pad + 70, y + 75, 66, 0, Math.PI*2); ctx.fillStyle = '#E8F4F1'; ctx.fill();
-      ctx.beginPath(); ctx.arc(pad + 70, y + 75, r, 0, Math.PI*2); ctx.fillStyle = lock ? '#7cc7bd' : ACCENT; ctx.fill();
-      ctx.font = `700 46px ${FONT}`; ctx.fillStyle = '#2f4f4a';
-      ctx.fillText(lock ? (inhale ? '先吸一口氣……' : '慢慢吐氣……') : '好，現在選一個', pad + 170, y + 30);
-      ctx.font = `500 34px ${FONT}`; ctx.fillStyle = '#6b5f52';
-      ctx.fillText(lock ? `${Math.ceil(left/1000)} 秒後可以選` : '你真的會做的那一個', pad + 170, y + 92);
-    }
+    if (c.breath) this.drawBreath(L.widgetY, lock);
+    if (c.meter) this.drawMeter(L.widgetY);
     ctx.font = `700 40px ${FONT}`;
     L.btns.forEach((r,i) => {
-      const hv = !lock && i === this.hover;
+      const off = lock && !r.b.always;
+      const hv = !off && i === this.hover;
       rr(ctx, r.x, r.y, r.w, r.h, 22);
-      ctx.fillStyle = lock ? '#ECECEC' : hv ? col : '#EEF6F4'; ctx.fill();
-      ctx.lineWidth = 5; ctx.strokeStyle = lock ? '#C8C8C8' : col; ctx.stroke();
-      ctx.fillStyle = lock ? '#A8A8A8' : hv ? '#fff' : '#2f4f4a';
+      ctx.fillStyle = off ? '#ECECEC' : hv ? col : '#EEF6F4'; ctx.fill();
+      ctx.lineWidth = 5; ctx.strokeStyle = off ? '#C8C8C8' : col; ctx.stroke();
+      ctx.fillStyle = off ? '#A8A8A8' : hv ? '#fff' : '#2f4f4a';
       r.lines.forEach((l,j) => ctx.fillText(l, r.x+32, r.y+23+j*54));
     });
     this.tex.needsUpdate = true;
   }
+  drawBreath(y, lock){
+    const { ctx } = this, pad = 60, b = this.c.breath;
+    const left = Math.max(0, b.start + b.ms - performance.now()), k = 1 - left/b.ms, breathing = left > 0;
+    const r = breathing ? 28 + 34*Math.sin(k*Math.PI) : 40;
+    ctx.beginPath(); ctx.arc(pad + 70, y + 75, 66, 0, Math.PI*2); ctx.fillStyle = '#E8F4F1'; ctx.fill();
+    ctx.beginPath(); ctx.arc(pad + 70, y + 75, r, 0, Math.PI*2); ctx.fillStyle = breathing ? '#7cc7bd' : lock ? '#F4A261' : ACCENT; ctx.fill();
+    ctx.font = `700 46px ${FONT}`; ctx.fillStyle = '#2f4f4a';
+    const main = breathing ? (k < 0.5 ? '先吸一口氣……' : '慢慢吐氣……') : lock ? '再找一下線索' : '好，可以回應了';
+    const sub = breathing ? `${Math.ceil(left/1000)} 秒` : lock ? (this.c.waitText ? this.c.waitText() : '') : '想好了就按下面的按鈕';
+    ctx.fillText(main, pad + 170, y + 30);
+    ctx.font = `500 34px ${FONT}`; ctx.fillStyle = '#6b5f52'; ctx.fillText(sub, pad + 170, y + 92);
+  }
+  drawMeter(y){
+    const { ctx, W } = this, pad = 60;
+    ctx.font = `700 40px ${FONT}`; ctx.fillStyle = '#2f4f4a';
+    if (!mic.ok){ ctx.fillText('沒有麥克風：唸完後按「我說完了」', pad, y + 40); return; }
+    const x0 = pad, x1 = W - pad, bw = x1 - x0, top = y + 70, h = 50;
+    const base = mic.base || 0.03;
+    const pos = v => x0 + bw*Math.min(1, v/(base*3));
+    rr(ctx, x0, top, bw, h, 25); ctx.fillStyle = '#E6E1D8'; ctx.fill();
+    ctx.fillStyle = '#BFE5C8'; ctx.fillRect(pos(base*0.35), top, pos(base*LOUD_X) - pos(base*0.35), h);
+    ctx.fillStyle = '#F6C1C1'; ctx.fillRect(pos(base*LOUD_X), top, x1 - pos(base*LOUD_X) - 12, h);
+    ctx.fillStyle = mic.level > base*LOUD_X ? '#d62828' : '#2A9D8F';
+    ctx.fillRect(pos(mic.level) - 8, top - 10, 16, h + 20);
+    ctx.font = `500 30px ${FONT}`; ctx.fillStyle = '#6b5f52';
+    ctx.fillText('太小聲', x0 + 8, top + 10); ctx.fillText('剛好', pos(base) - 30, top + 10);
+    ctx.textAlign = 'right'; ctx.fillText('太大聲', x1 - 20, top + 10); ctx.textAlign = 'left';
+    ctx.font = `700 40px ${FONT}`; ctx.fillStyle = mic.speaking ? '#d62828' : '#2f4f4a';
+    ctx.fillText(mic.speaking ? '● 錄音中，說完放開' : '按住扳機（電腦：按住空白鍵）開始說', pad, y + 6);
+  }
   tick(){
-    if (!this.mesh.visible || !this.wasLocked) return;
-    if (this.locked()){ if (performance.now() - this.lastDraw > 90) this.draw(); }
-    else { this.wasLocked = false; this.draw(); }
+    if (!this.mesh.visible || !this.c) return;
+    const now = performance.now(), c = this.c;
+    const live = c.meter || (c.breath && now < c.breath.start + c.breath.ms + 150);
+    if (live && now - this.lastDraw > 70) this.draw();
+    else if (this.locked() !== this.lastLocked) this.draw();
   }
   idx(uv){
     const x = uv.x*this.W, y = (1-uv.y)*this.H;
     return this.L.btns.findIndex(r => x>=r.x && x<=r.x+r.w && y>=r.y && y<=r.y+r.h);
   }
-  setHover(uv){ const i = uv && !this.locked() ? this.idx(uv) : -1; if (i !== this.hover){ this.hover = i; this.draw(); } }
-  click(uv){ if (this.locked()) return; const i = this.idx(uv); if (i >= 0){ const b = this.L.btns[i].b; b.onClick && b.onClick(); } }
+  usable(i){ return i >= 0 && (!this.locked() || this.L.btns[i].b.always); }
+  setHover(uv){ let i = uv ? this.idx(uv) : -1; if (!this.usable(i)) i = -1; if (i !== this.hover){ this.hover = i; this.draw(); } }
+  click(uv){ const i = this.idx(uv); if (this.usable(i)){ const b = this.L.btns[i].b; b.onClick && b.onClick(); } }
 }
 const panel = new Panel();
 scene.add(panel.mesh);
@@ -791,11 +864,27 @@ function buildAnqin(){
 
 const BUILDERS = { hub:buildHub, classroom:buildClassroom, corridor:buildCorridor, playground:buildPlayground, anqin:buildAnqin };
 
+/* ======================== Tween ======================== */
+const tweens = [];
+function tween(obj, to, dur=0.6, done){ tweens.push({ obj, from: obj.position.clone(), to: to.clone(), t:0, dur, done }); }
+
 /* ======================== 遊戲流程 ======================== */
+let cur = null;           // 目前這一題
+let speakCb = null;       // 說話模式：放開時呼叫
 function showWelcome(){
   showPanel({ tag:'開始前', title:'今天會遇到 6 件事',
-    body:'每一件事，都有人做了讓你生氣的事。有時候對方是故意的，有時候是不小心的。\n\n選項出現前，先停 3 秒、跟著圈圈深呼吸。\n\n講話直接沒關係，重點是對方聽得進去。',
-    buttons:[{ label:'開始', onClick: startRound }] });
+    body:'每一件事，都有人做了讓你生氣的事。有時候對方是故意的，有時候是不小心的。\n\n1. 先跟著圈圈深呼吸\n2. 看對方身上的「?」找線索\n3. 想好了再回應，要講的話要真的說出口\n\n講話直接沒關係，重點是對方聽得進去。',
+    buttons:[{ label:'開始', onClick: () => mic.ok && !mic.base ? showCalib() : startRound() }] });
+}
+function showCalib(msg){
+  showPanel({ tag:'麥克風測試', title:'用平常的音量說一句話', color:ACCENT,
+    big:'「我準備好了。」', body: msg || '跟平常在教室跟同學講話一樣大聲就好。', meter:true,
+    buttons:[{ label:'跳過，不偵測音量', always:true, onClick: () => { mic.ok = false; startRound(); } }] });
+  speakCb = res => {
+    if (res.sec < 0.5) return showCalib('沒有聽清楚，按住久一點，再說一次。');
+    mic.base = Math.max(0.01, res.avg);
+    speakCb = null; startRound();
+  };
 }
 function startRound(){
   state.round = pickRound(); state.idx = 0; state.log = []; state.finished = false;
@@ -803,64 +892,159 @@ function startRound(){
 }
 function nextScene(){
   if (state.idx >= state.round.length){ state.finished = true; go('hub'); return; }
-  const r = state.round[state.idx];
-  go(r.sc.place, w => setupScenario(w, r));
+  playScenario(state.round[state.idx]);
 }
+function playScenario(r){ if (r.attempts.length) r.opts = shuffle(r.sc.o); go(r.sc.place, w => setupScenario(w, r)); }
 function quoteOf(text){ const m = text.match(/「([^」]{1,14})」/); return m ? m[1] : null; }
+function quotesAll(text){ const m = text.match(/「[^」]+」/g); return m ? m.join('') : text; }
+function wrapN(t, n=11){ const out = []; let line = ''; for (const ch of t){ line += ch; if (line.length >= n && !NO_START.includes(ch)){ out.push(line); line = ''; } } if (line) out.push(line); return out.join('\n'); }
+
+function makeHotspot(opp, key, y, side){
+  const u = opp.userData;
+  const sph = new THREE.Mesh(new THREE.SphereGeometry(key === 'face' ? 0.2 : 0.26, 10, 8), new THREE.MeshBasicMaterial({ transparent:true, opacity:0, depthWrite:false }));
+  sph.position.set(0, y, 0.05); sph.userData.kind = 'clue'; sph.userData.key = key; opp.add(sph);
+  const q = makeLabel('?', { h:0.16, bg:'rgba(255,209,102,0.97)', border:'#3A3226' });
+  q.position.set(side*0.32, y, 0); opp.add(q);
+  sph.userData.q = q; sph.userData.dwell = 0;
+  return sph;
+}
 function setupScenario(w, r){
   const sc = r.sc, s = w.spawn;
   const f = new THREE.Vector3(-Math.sin(s.rot), 0, -Math.cos(s.rot));
   const left = f.clone().applyAxisAngle(UP, Math.PI/2);
   const opp = makePerson({ name: sc.npc.name, shirt: sc.npc.shirt, hair: sc.npc.hair || '#2b1d14' });
-  opp.position.set(s.x + f.x*2.0 + left.x*0.75, 0, s.z + f.z*2.0 + left.z*0.75);
+  opp.position.set(s.x + f.x*2.3 + left.x*0.75, 0, s.z + f.z*2.3 + left.z*0.75);
   faceTo(opp, s.x, s.z);
   w.group.add(opp); w.people.push(opp);
-  r.opp = opp;
+  r.face = r.face || pickOne(FACE[r.intent]);
+  Object.assign(r, { opp, phase:'observe', found:{}, clues:[], t0:0, esc:0, breathStart:0 });
+  r.spots = [ makeHotspot(opp, 'face', opp.userData.top - 0.2, 1), makeHotspot(opp, 'body', opp.userData.top*0.6, -1) ];
+  w.interactive.push(...r.spots);
   if (r.intent === 'int') say(opp, '哼', '#ffffff');
-  w.onEnter = () => showSituation(r);
+  w.onEnter = () => { cur = r; r.t0 = elapsed; r.breathStart = performance.now(); showObserve(r); };
 }
-function showSituation(r){
+function revealClue(sp){
+  const r = cur; if (!r || r.found[sp.userData.key] || (r.phase !== 'observe' && r.phase !== 'choose')) return;
+  const key = sp.userData.key;
+  const text = key === 'face' ? r.face : r.sc[r.intent];
+  r.found[key] = true; r.clues.push(text);
+  const q = sp.userData.q; const opp = r.opp;
+  opp.remove(q);
+  const lb = makeLabel(wrapN(text), { h:0.085, bg:'rgba(255,240,194,0.97)', border:'#c9a227', size:44 });
+  lb.position.copy(q.position); lb.position.x *= 2.3; opp.add(lb);
+  sp.userData.kind = null;
+  if (r.phase === 'observe') showObserve(r);
+  else if (r.phase === 'choose' && panel.mesh.visible) panel.set(panel.c);
+}
+function showObserve(r){
   const sc = r.sc;
-  showPanel({ tag:`${PLACE[sc.place]}｜第 ${state.idx+1} 件，共 ${ROUND} 件`, title: sc.title, color:'#E76F51',
-    body: sc.event, clue: sc[r.intent], lockMs: LOCK_MS,
+  const c = { tag:`${PLACE[sc.place]}｜第 ${state.idx+1} 件，共 ${ROUND} 件`, title: sc.title, color:'#E76F51',
+    body: sc.event, clues: r.clues,
+    breath:{ start:r.breathStart, ms:BREATH_MS },
+    ready: () => performance.now() > r.breathStart + BREATH_MS && r.clues.length > 0,
+    waitText: () => '看對方身上的黃色「?」',
+    buttons:[{ label:'我想好了，要回應', onClick: () => showChoices(r) }] };
+  if (panel.mesh.visible && panel.c && panel.c.tag === c.tag && panel.c.title === c.title){ panel.set(c); }
+  else showPanel(c, 0.3);
+}
+function showChoices(r){
+  r.phase = 'choose';
+  showPanel({ tag:`${PLACE[r.sc.place]}｜你會怎麼做？`, title: r.sc.title, color:'#E76F51', clues: r.clues,
     buttons: r.opts.map(o => ({ label:o[1], onClick: () => choose(r, o) })) }, 0.3);
 }
 function choose(r, o){
-  const acc = r.intent === 'acc';
-  const text = acc ? o[2] : o[4], rel = acc ? o[3] : o[5];
-  state.log.push({ id:r.sc.id, title:r.sc.title, intent:r.intent, type:o[0], label:o[1], rel });
-  const q = quoteOf(text); say(r.opp, q || '……', o[0] === 'hit' || o[0] === 'insult' ? '#FFD6D6' : '#D8F3DC');
-  const who = r.sc.npc.name;
-  const last = state.idx >= state.round.length - 1;
-  showPanel({ tag:`${PLACE[r.sc.place]}｜${TYPES[o[0]].name}`, title:'後來……', color: TYPES[o[0]].calm > 0 ? ACCENT : '#E76F51',
-    body: text, note: acc ? `這次${who}其實是不小心的。` : `這次${who}是故意的。`,
-    buttons:[{ label: last ? '放學了，看今天的結果' : '下一件事', onClick: () => { state.idx++; nextScene(); } }] }, 0.3);
+  r.phase = 'respond';
+  if (SPEAK[o[0]]) return showSpeak(r, o);
+  finishAttempt(r, o, null);
 }
+function showSpeak(r, o, msg){
+  r.phase = 'speak';
+  showPanel({ tag:`${PLACE[r.sc.place]}｜說出口`, title:'把這句話說出來', color:ACCENT,
+    big: quotesAll(o[1]), body: msg || `對著${r.sc.npc.name}說。`, meter:true,
+    buttons:[{ label: mic.ok ? '換一個回應' : '我說完了', always:true, onClick: () => { speakCb = null; mic.ok ? showChoices(r) : finishAttempt(r, o, 'none'); } }] }, 0.3);
+  if (!mic.ok){ speakCb = null; return; }
+  speakCb = res => {
+    if (res.sec < 0.4) return showSpeak(r, o, `${r.sc.npc.name}好像沒聽到，大聲一點再說一次。`);
+    speakCb = null;
+    finishAttempt(r, o, res.avg > mic.base*LOUD_X ? 'loud' : 'ok');
+  };
+}
+function finishAttempt(r, o, vol){
+  r.phase = 'done';
+  const acc = r.intent === 'acc', who = r.sc.npc.name;
+  let text = acc ? o[2] : o[4], rel = acc ? o[3] : o[5];
+  if (vol === 'loud'){
+    text = `你說的話沒問題，但聲音太大了。\n\n${who}皺起眉頭：「你幹嘛用吼的？」` + (acc ? '他愣在那裡，不知道該不該道歉。' : '他沒照你說的做。');
+    rel = -1;
+  }
+  r.attempts.push({ type:o[0], rel, vol, clues:r.clues.length });
+  let entry = state.log.find(l => l.id === r.sc.id);
+  if (!entry){ entry = { id:r.sc.id, title:r.sc.title, intent:r.intent, r }; state.log.push(entry); }
+  const q = quoteOf(text); const bad = o[0] === 'hit' || o[0] === 'insult' || vol === 'loud';
+  say(r.opp, q || '……', bad ? '#FFD6D6' : '#D8F3DC');
+  if (o[0] === 'hit'){ const back = r.opp.position.clone().sub(camera.getWorldPosition(V())).setY(0).normalize().multiplyScalar(0.5); tween(r.opp, r.opp.position.clone().add(back), 0.3); }
+  const last = state.idx >= state.round.length - 1;
+  const btns = [];
+  if (rel <= 0) btns.push({ label:'倒帶，再試一次', onClick: () => playScenario(r) });
+  btns.push({ label: last ? '放學了，看今天的結果' : '下一件事', onClick: () => { state.idx++; nextScene(); } });
+  const tag = `${PLACE[r.sc.place]}｜${TYPES[o[0]].name}` + (vol === 'ok' ? '｜音量剛好' : vol === 'loud' ? '｜太大聲' : '');
+  showPanel({ tag, title:'後來……', color: bad || rel < 0 ? '#E76F51' : ACCENT,
+    body: text, note: acc ? `這次${who}其實是不小心的。` : `這次${who}是故意的。`, buttons: btns }, 0.3);
+}
+function escalate(r){
+  if (!r || (r.phase !== 'observe' && r.phase !== 'choose') || busy) return;
+  const n = Math.floor((elapsed - r.t0) / ESC_SEC);
+  if (n <= r.esc || r.esc >= 4) return;
+  r.esc = n;
+  const lines = TAUNT[r.intent];
+  if (r.intent === 'acc' && r.esc > lines.length) return;
+  say(r.opp, lines[(r.esc - 1) % lines.length], '#ffffff');
+  if (r.intent === 'int'){
+    const cp = camera.getWorldPosition(V()); cp.y = 0;
+    const d = cp.clone().sub(r.opp.position).setY(0);
+    if (d.length() > 1.25){ const to = r.opp.position.clone().add(d.normalize().multiplyScalar(0.35)); tween(r.opp, to, 0.5, () => faceTo(r.opp, cp.x, cp.z)); }
+  }
+}
+
+/* ======================== 結算 ======================== */
+function finalOf(l){ return l.r.attempts[l.r.attempts.length - 1]; }
 function scores(){
-  const sum = k => state.log.reduce((a,l) => a + (k === 'rel' ? l.rel : TYPES[l.type][k]), 0);
+  let calm = 0, clear = 0, rel = 0;
+  state.log.forEach(l => { const a = finalOf(l); calm += TYPES[a.type].calm + (a.vol === 'loud' ? -2 : 0); clear += TYPES[a.type].clear; rel += a.rel; });
   const m = v => THREE.MathUtils.clamp(Math.round(50 + v*4), 0, 100);
-  return { calm: m(sum('calm')), clear: m(sum('clear')), rel: m(sum('rel')) };
+  return { calm: m(calm), clear: m(clear), rel: m(rel) };
 }
 function showResult(){
   const s = scores();
-  const cnt = {}; state.log.forEach(l => cnt[l.type] = (cnt[l.type]||0) + 1);
+  const firsts = state.log.map(l => l.r.attempts[0]);
+  const cnt = {}; firsts.forEach(a => cnt[a.type] = (cnt[a.type]||0) + 1);
   const top = Object.entries(cnt).sort((a,b) => b[1]-a[1]);
   const topText = top.filter(t => t[1] === top[0][1]).map(t => TYPES[t[0]].name).join('、');
+  const cleanFirst = firsts.filter(a => a.type !== 'hit' && a.type !== 'insult' && a.vol !== 'loud').length;
+  const rewinds = state.log.reduce((a,l) => a + l.r.attempts.length - 1, 0);
+  const clueN = state.log.reduce((a,l) => a + Object.keys(l.r.found).length, 0);
   const accs = state.log.filter(l => l.intent === 'acc');
-  const accHarsh = accs.filter(l => l.type === 'hit' || l.type === 'insult').length;
-  let accLine = `6 件事裡，有 ${accs.length} 件對方其實是不小心的。`;
-  if (accs.length) accLine += accHarsh ? `其中 ${accHarsh} 件你動手或說了帶刺的話。` : '這幾件你都沒有動手或罵人。';
-  showPanel({ tag:'放學', title:'今天的互動狀態', color:'#E76F51',
-    body:`你最常用的方式：${topText}（${top[0][1]} 次）\n${accLine}`,
+  const accHarsh = accs.filter(l => ['hit','insult'].includes(l.r.attempts[0].type)).length;
+  const spoken = state.log.flatMap(l => l.r.attempts).filter(a => a.vol === 'ok' || a.vol === 'loud');
+  let lines = `你的第一個反應最常是：${topText}（${top[0][1]} 次）\n第一次就沒動手、沒罵人、沒吼：${cleanFirst}/6 件，倒帶重來 ${rewinds} 次\n找到線索 ${clueN}/12 個。`;
+  if (accs.length) lines += `對方不小心的 ${accs.length} 件裡，你第一次就動手或罵人的有 ${accHarsh} 件。`;
+  if (spoken.length) lines += `\n說出口 ${spoken.length} 次：音量剛好 ${spoken.filter(a => a.vol === 'ok').length} 次，太大聲 ${spoken.filter(a => a.vol === 'loud').length} 次。`;
+  showPanel({ tag:'放學', title:'今天的互動狀態', color:'#E76F51', body: lines,
     bars:[{ label:'冷靜', value:s.calm, color:'#2A9D8F' }, { label:'說清楚', value:s.clear, color:'#F4A261' }, { label:'關係', value:s.rel, color:'#E76F51' }],
-    note:'冷靜：有沒有忍住不動手、不罵人\n說清楚：有沒有講出感受和想要對方怎麼做\n關係：對方後來對你的態度',
+    note:'三項分數用每件事最後一次的回應計算。\n冷靜：有沒有忍住不動手、不罵人、不吼\n說清楚：有沒有講出感受和想要對方怎麼做\n關係：對方後來對你的態度',
     buttons:[{ label:'看每一件事', onClick: showReview }] });
 }
+function attemptText(a){ return TYPES[a.type].name + (a.vol === 'loud' ? '（太大聲）' : a.vol === 'ok' ? '（音量剛好）' : ''); }
 function showReview(){
-  const lines = state.log.map((l,i) => `${i+1}. ${l.title}（對方${l.intent === 'acc' ? '不小心' : '故意'}）→ ${TYPES[l.type].name}`).join('\n');
+  const lines = state.log.map((l,i) => {
+    const at = l.r.attempts;
+    let t = `${i+1}. ${l.title}（對方${l.intent === 'acc' ? '不小心' : '故意'}）\n　第一次：${attemptText(at[0])}`;
+    if (at.length > 1) t += `\n　最後：${attemptText(at[at.length-1])}`;
+    return t;
+  }).join('\n');
   showPanel({ tag:'放學', title:'今天的 6 件事', color:'#E76F51', body: lines,
     buttons:[{ label:'想一想', onClick: () => showPanel({ tag:'放學', title:'想一想', color:'#E76F51',
-      body:'1. 哪一件事你最想動手？那時候身體有什麼感覺？\n\n2. 對方不小心的那幾次，你當下看得出來嗎？是哪個線索？\n\n3. 下次被惹到的時候，你想先做哪一件事？',
+      body:'1. 哪一件事你最想動手？那時候身體有什麼感覺？\n\n2. 對方不小心的那幾次，你是看到哪個線索才知道的？\n\n3. 說出口的時候，你的音量跟你想的一樣嗎？',
       buttons:[{ label:'回到結果', onClick: showResult }, { label:'再玩一次（換 6 件新的事）', onClick: () => { state.finished = false; startRound(); } }] }) }] });
 }
 
@@ -873,10 +1057,11 @@ let fade = null;
 function fadeTo(target, ms){ return new Promise(res => { fade = { from: fadeMat.opacity, to: target, t:0, dur: ms/1000, res }; fadeMesh.visible = true; }); }
 async function go(id, setup){
   if (busy) return;
-  busy = true;
+  busy = true; cur = null; speakCb = null; mic.speaking = false;
   await fadeTo(1, 300);
   hidePanel();
   if (world) scene.remove(world.group);
+  tweens.length = 0;
   world = BUILDERS[id]();
   if (setup) setup(world);
   scene.add(world.group);
@@ -908,12 +1093,12 @@ function snapTurn(a){
   player.rotation.y += a; yaw = player.rotation.y;
 }
 
-/* ======================== 射線 ======================== */
+/* ======================== 射線與視線 ======================== */
 const raycaster = new THREE.Raycaster();
 function targets(){
   const list = [];
   if (panel.mesh.visible) list.push(panel.mesh);
-  if (world) list.push(...world.floors);
+  if (world){ for (const o of world.interactive) if (o.userData.kind) list.push(o); list.push(...world.floors); }
   return list;
 }
 function pick(){
@@ -928,8 +1113,29 @@ function pick(){
 function act(h){
   if (!h) return;
   if (h.kind === 'panel') h.obj.userData.panel.click(h.uv);
+  else if (h.kind === 'clue') revealClue(h.obj);
   else if (h.kind === 'floor') teleport(h.point);
 }
+const gazeRay = new THREE.Raycaster();
+function updateGaze(dt, extra){
+  if (!cur || !cur.spots) return;
+  const live = cur.spots.filter(s => s.userData.kind === 'clue');
+  if (!live.length) return;
+  const p = camera.getWorldPosition(V());
+  const d = new THREE.Vector3(0,0,-1).applyQuaternion(camera.getWorldQuaternion(new THREE.Quaternion()));
+  gazeRay.set(p, d);
+  const hitSet = new Set(gazeRay.intersectObjects(live, false).map(h => h.object));
+  (extra || []).forEach(o => hitSet.add(o));
+  for (const s of live){
+    const q = s.userData.q;
+    if (hitSet.has(s)){ s.userData.dwell += dt; q.scale.setScalar(1); q.material.color.set('#ffffff'); q.material.opacity = 0.6 + 0.4*Math.sin(elapsed*12); if (s.userData.dwell > 0.8) revealClue(s); }
+    else { s.userData.dwell = Math.max(0, s.userData.dwell - dt); q.material.opacity = 1; }
+  }
+}
+
+/* ======================== 說話（按住錄音量） ======================== */
+function speakStart(){ if (!speakCb || !mic.ok || mic.speaking) return false; if (mic.ac.state === 'suspended') mic.ac.resume(); mic.speaking = true; mic.frames = []; return true; }
+function speakEnd(){ if (!mic.speaking) return; mic.speaking = false; const res = analyzeSpeech(mic.frames, mic.base); const cb = speakCb; cb && cb(res); }
 
 /* ======================== VR 手把 ======================== */
 const controllers = [];
@@ -944,15 +1150,20 @@ for (let i=0;i<2;i++){
   ret.rotation.x = -Math.PI/2; ret.visible = false; scene.add(ret); c.userData.reticle = ret;
   c.addEventListener('connected', e => { c.userData.input = e.data; line.visible = e.data.targetRayMode === 'tracked-pointer'; });
   c.addEventListener('disconnected', () => { c.userData.input = null; });
-  c.addEventListener('selectstart', () => act(c.userData.hit));
+  c.addEventListener('selectstart', () => {
+    const h = c.userData.hit;
+    if (speakCb && !(h && h.kind === 'panel' && panel.idx(h.uv) >= 0)){ if (speakStart()) c.userData.speaking = true; return; }
+    act(h);
+  });
+  c.addEventListener('selectend', () => { if (c.userData.speaking){ c.userData.speaking = false; speakEnd(); } });
   player.add(c);
   const grip = renderer.xr.getControllerGrip(i);
   grip.add(factory.createControllerModel(grip));
   player.add(grip);
   controllers.push(c);
 }
-function updateControllers(){
-  let panelUv = null;
+function updateControllers(dt){
+  let panelUv = null; const pointed = [];
   for (const c of controllers){
     const ret = c.userData.reticle; ret.visible = false;
     if (!c.userData.input || c.userData.input.targetRayMode !== 'tracked-pointer'){ c.userData.hit = null; continue; }
@@ -960,9 +1171,11 @@ function updateControllers(){
     const h = pick(); c.userData.hit = h;
     c.userData.line.scale.z = h ? Math.min(h.dist, 6) : 4;
     if (h && h.kind === 'panel') panelUv = h.uv;
+    if (h && h.kind === 'clue') pointed.push(h.obj);
     if (h && h.kind === 'floor'){ ret.position.copy(h.point); ret.position.y += 0.01; ret.visible = true; }
   }
   if (panel.mesh.visible) panel.setHover(panelUv);
+  updateGaze(dt, pointed);
 }
 const turnLatch = {};
 function readSticks(){
@@ -980,8 +1193,14 @@ function readSticks(){
 let yaw = 0, pitch = 0, drag = null, desktop = false;
 const keys = {};
 const mouse = new THREE.Vector2();
-window.addEventListener('keydown', e => { keys[e.code] = true; });
-window.addEventListener('keyup', e => { keys[e.code] = false; });
+window.addEventListener('keydown', e => {
+  keys[e.code] = true;
+  if (e.code === 'Space' && !e.repeat && !renderer.xr.isPresenting){ e.preventDefault(); speakStart(); }
+});
+window.addEventListener('keyup', e => {
+  keys[e.code] = false;
+  if (e.code === 'Space' && !renderer.xr.isPresenting) speakEnd();
+});
 const cv = renderer.domElement;
 cv.addEventListener('pointerdown', e => { drag = { x:e.clientX, y:e.clientY, moved:0 }; });
 cv.addEventListener('pointermove', e => {
@@ -1013,7 +1232,8 @@ function updateDesktop(dt){
   raycaster.setFromCamera(mouse, camera);
   const h = pick();
   panel.setHover(h && h.kind === 'panel' ? h.uv : null);
-  cv.style.cursor = h && h.kind === 'panel' && !panel.locked() ? 'pointer' : 'default';
+  cv.style.cursor = h && (h.kind === 'clue' || (h.kind === 'panel' && panel.usable(panel.idx(h.uv)))) ? 'pointer' : 'default';
+  updateGaze(dt, h && h.kind === 'clue' ? [h.obj] : []);
 }
 
 /* ======================== 主迴圈 ======================== */
@@ -1021,11 +1241,18 @@ let last = performance.now(), elapsed = 0, needRespawn = false;
 renderer.setAnimationLoop(() => {
   const now = performance.now(), dt = Math.min((now - last)/1000, 0.05); last = now; elapsed += dt; const t = elapsed;
   if (fade){ fade.t += dt; const k = Math.min(fade.t/fade.dur, 1); fadeMat.opacity = fade.from + (fade.to - fade.from)*k; if (k >= 1){ const r = fade.res; fade = null; r(); } }
+  for (let i = tweens.length-1; i >= 0; i--){
+    const tw = tweens[i]; tw.t += dt; const k = Math.min(tw.t/tw.dur, 1), e = k<0.5 ? 2*k*k : 1-Math.pow(-2*k+2,2)/2;
+    tw.obj.position.lerpVectors(tw.from, tw.to, e);
+    if (k >= 1){ tweens.splice(i,1); tw.done && tw.done(); }
+  }
+  if (mic.ok){ const v = micRms(); mic.level += (v - mic.level)*0.35; if (mic.speaking) mic.frames.push({ r:v, dt }); }
   if (world) animPeople(world.people, t);
+  escalate(cur);
   panel.tick();
   if (renderer.xr.isPresenting){
     if (needRespawn){ needRespawn = false; respawn(); if (panel.mesh.visible) placePanel(); }
-    readSticks(); updateControllers();
+    readSticks(); updateControllers(dt);
   } else if (desktop) updateDesktop(dt);
   if (panel.mesh.visible){
     const cp = camera.getWorldPosition(V());
@@ -1035,8 +1262,12 @@ renderer.setAnimationLoop(() => {
 });
 
 /* ======================== 開始畫面 ======================== */
-const overlay = document.getElementById('overlay'), vrBtn = document.getElementById('vrBtn'), deskBtn = document.getElementById('deskBtn'), msg = document.getElementById('msg');
-const ALLTEXT = JSON.stringify(BANK) + JSON.stringify(TYPES) + JSON.stringify(PLACE) + '今日功課數學習作國語圈詞第五課四年一班二班三班四班小太陽安親班今日作業學校功課講義張寫完可以玩桌遊分鐘陳老師莒光國小開始前今天會遇到件事每一都有人做了讓你生氣的有時候對方是故意不小心選項出現先停秒跟著圈圈深呼吸講話直接沒關係重點聽得進去共後來這次其實放學看結果下一互動狀態最常用方式裡中動手或說帶刺幾沒罵冷靜清楚感受和想要怎麼態度想一哪身體覺當下出來線索被惹到再玩換新回吸口氣慢吐好現在選個真會那哼……0123456789（）→：、，。！？';
+const overlay = document.getElementById('overlay'), vrBtn = document.getElementById('vrBtn'), deskBtn = document.getElementById('deskBtn'), micBtn = document.getElementById('micBtn'), msg = document.getElementById('msg');
+micBtn.addEventListener('click', async () => {
+  try { await enableMic(); micBtn.textContent = '✓ 麥克風已開啟'; micBtn.disabled = true; msg.textContent = ''; }
+  catch (err){ msg.textContent = '麥克風開不了（' + err.name + '），一樣可以玩，只是不偵測音量。'; }
+});
+const ALLTEXT = JSON.stringify(BANK) + JSON.stringify(TYPES) + JSON.stringify(PLACE) + JSON.stringify(FACE) + JSON.stringify(TAUNT) + '今日功課數學習作國語圈詞第五課四年一班二班三班四班小太陽安親班今日作業學校功課講義張寫完可以玩桌遊分鐘陳老師莒光國小開始前今天會遇到件事每一都有人做了讓你生氣的有時候對方是故意不小心先跟著圈圈深呼吸看身上黃色找出線索想好再回應要講話真說出口直接沒關係重點聽得進去麥克風測試用平常音量句我準備跳過偵測同學樣大聲就沒有清楚按住久一點次共你會怎麼做把這句來對換個完好像到他幹嘛吼愣在那裡知道該不該歉照倒帶試下放學今天結果剛太互動狀態第反應最常沒動手罵重找裡說三項分數後冷靜感受和想關係度哪身體覺時候跟樣嗎回吸口氣慢吐可以錄音中開始電腦空白鍵扳機小聲剛好已開啟●✓?……0123456789（）→：、，。！？／｜・';
 const fontsReady = Promise.race([
   Promise.all([document.fonts.load(`700 40px "Noto Sans TC"`, ALLTEXT), document.fonts.load(`500 40px "Noto Sans TC"`, ALLTEXT)]).catch(()=>{}),
   new Promise(r => setTimeout(r, 4000))
@@ -1045,18 +1276,19 @@ let started = false;
 async function start(){ await fontsReady; if (!started){ started = true; await go('hub'); } }
 fontsReady.then(async () => {
   if (navigator.xr && await navigator.xr.isSessionSupported('immersive-vr').catch(() => false)){
-    vrBtn.disabled = false; vrBtn.textContent = '進入 VR';
+    vrBtn.disabled = false; vrBtn.textContent = '② 進入 VR';
   } else {
     vrBtn.textContent = '這台裝置不支援 VR';
-    msg.textContent = '要用 VR 玩，請在 Quest 2 的瀏覽器打開這個網址。';
+    msg.textContent = msg.textContent || '要用 VR 玩，請在 Quest 2 的瀏覽器打開這個網址。';
   }
 });
 vrBtn.addEventListener('click', async () => {
   try {
     const session = await navigator.xr.requestSession('immersive-vr', { optionalFeatures:['local-floor','bounded-floor'] });
     await renderer.xr.setSession(session);
+    if (mic.ac && mic.ac.state === 'suspended') mic.ac.resume();
     overlay.style.display = 'none'; desktop = false;
-    document.getElementById('hint').style.display = 'none';
+    document.getElementById('hint').style.display = 'none'; document.getElementById('cross').style.display = 'none';
     camera.rotation.set(0,0,0);
     needRespawn = true;
     await start();
@@ -1064,12 +1296,13 @@ vrBtn.addEventListener('click', async () => {
   } catch (err){ msg.textContent = '無法進入 VR：' + err.message; }
 });
 deskBtn.addEventListener('click', async () => {
+  if (mic.ac && mic.ac.state === 'suspended') mic.ac.resume();
   overlay.style.display = 'none'; desktop = true;
-  document.getElementById('hint').style.display = 'block';
+  document.getElementById('hint').style.display = 'block'; document.getElementById('cross').style.display = 'block';
   camera.position.set(0,1.35,0); pitch = 0;
   await start();
 });
-window.__game = { go, state, get world(){ return world; }, panel, scores, BANK };
+window.__game = { go, state, get world(){ return world; }, get cur(){ return cur; }, panel, scores, BANK, mic, revealClue, speakStart, speakEnd, get speakCb(){ return speakCb; } };
 </script>
 </body>
 </html>
