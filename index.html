@@ -911,6 +911,7 @@ function revealClue(target){
   const label = makeLabel(wrapN(text, 12), { h:0.10, bg:'#FFF0C2', border:'#c9a227', size:44 });
   label.position.z = 0.05;
   target.add(label);
+  recordAction(r, 'clue');
 }
 
 /* ======================== 旁觀動畫 ======================== */
@@ -931,9 +932,36 @@ const OBSERVER_EPISODES = [
       [[0,'你還說！'],[1,'你想怎樣？'],[3,'我去找老師。']]
     ],
     witnesses:[
-      '我本來想幫忙撿，可是小宇一吼，我怕他也會兇我。',
-      '阿哲也跟著吼，兩個人還越站越近。我想離遠一點。',
-      '小宇還沒聽阿哲解釋，就說他是故意的。下次小宇生氣，我可能會先避開。'
+      [
+        ["害怕", "小宇一開口就吼。我本來想幫忙撿，現在怕他也會兇我。"],
+        ["緊張", "我手都伸出去了，聽到阿哲吼回去，又趕快縮回來。"],
+        ["不安", "他們越站越近。我想先離開，怕下一句會更兇。"],
+        ["失望", "我以為小宇會問怎麼回事。他還沒聽完就指責阿哲。"],
+        ["反感", "鉛筆都還在地上，兩個人卻忙著罵來罵去。我不想插話。"],
+        ["為難", "我想說我看見阿哲沒注意到桌角，又怕小宇覺得我偏袒。"],
+        ["心疼", "小宇的東西被撞掉，一定不好受。可他一吼，我反而不敢安慰他。"],
+        ["擔心", "以後小宇一生氣，我可能會先退開。我怕自己也被吼。"]
+      ],
+      [
+        ["緊張", "阿哲越講越大聲，我連自己的話都不敢說了。"],
+        ["反感", "阿哲用「你想怎樣」回他，聽起來像在逼對方繼續吵。"],
+        ["害怕", "我怕兩個人碰在一起。以後他們一吵，我不太敢靠近。"],
+        ["厭惡", "我很討厭兩個人互相吼，旁邊的人也得一起承受。"],
+        ["不屑", "阿哲擺出一副要吵到底的樣子。我不覺得那有什麼了不起。"],
+        ["戒備", "我拿著作業本想過去，看到他們靠近，我先繞路了。"],
+        ["生氣", "他們把整間教室弄得很吵，其他人連下課都不能好好休息。"],
+        ["尷尬", "大家突然都不說話了。我只想趕快離開他們旁邊。"]
+      ],
+      [
+        ["排斥", "小宇沒讓阿哲把話說完。下次要分組，我會猶豫要不要找他。"],
+        ["失望", "阿哲本來說沒看到，要是願意幫忙撿，事情也許早就過了。"],
+        ["不信任", "我會擔心以後我不小心碰到小宇的東西，他也先認定我是故意。"],
+        ["害怕", "看到小宇逼近阿哲，我以後不太敢在他生氣時靠過去。"],
+        ["不安", "兩邊都在吼，我不知道哪一句話會讓場面更糟。"],
+        ["同情", "我看得出小宇真的很在意他的鉛筆盒，只是大家後來都怕他的口氣。"],
+        ["反感", "我不喜歡阿哲把「你想怎樣」當作答案。事情明明還沒說清楚。"],
+        ["擔心", "我怕他們下次見面又想起今天這一幕，彼此都先防著對方。"]
+      ]
     ]
   },
   {
@@ -944,9 +972,36 @@ const OBSERVER_EPISODES = [
       [[1,'你幹嘛用吼的？'],[0,'你再叫一次試試看！'],[3,'我去找值勤老師。']]
     ],
     witnesses:[
-      '我本來要打招呼。宇辰一吼，我就不敢過去了。',
-      '品妍知道他不喜歡，還叫他綽號。我開始擔心她也會這樣叫我。',
-      '宇辰有理由生氣。可是他一嗆回去，我就有點怕再跟他說話。'
+      [
+        ["害怕", "我本來要打招呼。宇辰一吼，我就不敢過去了。"],
+        ["緊張", "品妍叫了綽號，宇辰立刻瞪回去。我站在旁邊都屏住氣。"],
+        ["反感", "品妍知道宇辰不喜歡，還故意叫。我不想跟著起鬨。"],
+        ["排斥", "以後品妍一群人在笑時，我會先走開，怕自己也被取笑。"],
+        ["尷尬", "我原本還想招手，碰上他們吵架，只好把手放下。"],
+        ["厭惡", "我很討厭用別人不喜歡的稱呼逗大家笑。"],
+        ["不安", "宇辰那句「再叫一次試試看」一出來，我就想退開。"],
+        ["心疼", "我知道被叫不喜歡的綽號很難受，剛剛卻不敢開口幫他。"]
+      ],
+      [
+        ["擔心", "品妍知道他不喜歡還繼續叫。我擔心下次她也這樣叫我。"],
+        ["生氣", "品妍說是開玩笑，可宇辰已經說他不喜歡了。"],
+        ["不屑", "我不覺得拿同學的綽號逗笑有什麼厲害。"],
+        ["害怕", "宇辰也開始嗆人。我怕兩邊一句接一句，越吵越兇。"],
+        ["失望", "我本來以為品妍會停下來。她先替自己辯解，沒有聽宇辰說。"],
+        ["戒備", "以後宇辰一提高音量，我大概會先保持距離再跟他說話。"],
+        ["為難", "我想幫宇辰說「不要再叫」，又怕我一講，兩個人都轉過來。"],
+        ["反感", "宇辰要她停下來有道理，可我不喜歡他後來用嗆人的口氣。"]
+      ],
+      [
+        ["不安", "宇辰有理由生氣。可是他一嗆回去，我就怕再跟他說話。"],
+        ["不信任", "品妍把人家不喜歡的稱呼當笑話。我以後不太想跟她說私事。"],
+        ["排斥", "兩個人越靠越近，我下次一看到他們這樣就想繞開。"],
+        ["緊張", "我以為他們說一句就會停，聽到第二句我手都握緊了。"],
+        ["厭惡", "一句「開玩笑」就想把別人的感受帶過，我覺得很刺耳。"],
+        ["心疼", "宇辰被叫到不舒服。看到他吼回去，其他人反而只注意他在吼。"],
+        ["害怕", "我不太敢接近正在生氣的宇辰，怕我一開口也被當成找麻煩。"],
+        ["失望", "原本一句「請叫我的名字」就能把界線說清楚。後來都在比誰更兇。"]
+      ]
     ]
   },
   {
@@ -958,9 +1013,36 @@ const OBSERVER_EPISODES = [
       [[1,'那你下次別跑啊！'],[0,'不跑就不跑！'],[3,'我去請老師過來。']]
     ],
     witnesses:[
-      '我本來想一起練交棒，看到他們互相指責，就沒敢開口。',
-      '阿凱一輸就把錯推給小宇。我會擔心下次輪到我被罵。',
-      '小宇回話越來越大聲，我也不太想跟他同組練習了。'
+      [
+        ["緊張", "我本來想一起練交棒，看到他們互相指責，就沒敢開口。"],
+        ["反感", "阿凱一輸就怪小宇。我不喜歡隊上有人先找人背鍋。"],
+        ["害怕", "小宇回得越來越大聲，我怕我加入也會被他兇。"],
+        ["為難", "我看見交棒那裡出了問題，可現在說出來像在選邊。"],
+        ["失望", "原本大家在想怎麼跑快一點，後來只剩兩個人在爭誰的錯。"],
+        ["排斥", "我下次想找能一起想辦法的人練。今天看到他們這樣，我會避開。"],
+        ["不安", "接力棒掉在旁邊，沒人想撿，大家都不知道要不要繼續。"],
+        ["生氣", "這是全隊一起練的，阿凱卻一開口就把輸掉都算在小宇頭上。"]
+      ],
+      [
+        ["擔心", "阿凱一輸就把錯推給小宇。我會擔心下次輪到我被罵。"],
+        ["不信任", "我以後不太敢跟阿凱說自己交棒不熟，怕他拿這個責怪我。"],
+        ["不屑", "只會說「你太慢」對接力沒有幫助，我聽了不想跟他爭。"],
+        ["緊張", "聽到「下次別跑」，我以為我們馬上就要少一個隊友了。"],
+        ["同情", "小宇真的有努力跑。後來他一吼，我想幫他解釋也不敢了。"],
+        ["反感", "阿凱用輸贏逼小宇退出。我不喜歡在隊上被這樣說話。"],
+        ["害怕", "他們兩個一靠近，我就退了一步。以後他們吵，我會先離遠。"],
+        ["失望", "大家本來可以重練一次交棒，後來訓練就停在那裡了。"]
+      ],
+      [
+        ["排斥", "小宇回話越來越大聲，我不太想跟他同組練習了。"],
+        ["尷尬", "我拿著水壺走過來，全隊突然很安靜，我只好站在旁邊。"],
+        ["生氣", "輸了已經很悶了，兩個人還互相挖苦，隊上的氣氛更差。"],
+        ["不安", "我不知道下一輪輸了，會不會又有人被當眾指著罵。"],
+        ["擔心", "以後阿凱一臉不高興時，我可能會先觀望，晚點再找他。"],
+        ["心疼", "小宇被當著全隊的面怪罪，會難受很正常。大家卻被吼聲嚇退了。"],
+        ["厭惡", "我討厭有人把隊友的失誤拿來當武器，這樣誰還敢試？"],
+        ["反感", "我不喜歡小宇嗆「不跑就不跑」。大家還得想下次怎麼合作。"]
+      ]
     ]
   },
   {
@@ -975,9 +1057,36 @@ const OBSERVER_EPISODES = [
       [[0,'還不是因為你一直笑！'],[1,'那你也不能這樣啊！'],[3,'我去叫陳老師。']]
     ],
     witnesses:[
-      '阿翔把牌掃下去，我嚇了一跳。下次我可能會先找別人玩。',
-      '小珊笑人家太弱，我也會怕輸了就被她笑。',
-      '本來大家還想再玩一局。兩個人都吼起來，我就不想玩了。'
+      [
+        ["害怕", "阿翔把牌掃下去，我嚇了一跳。下次我可能會先找別人玩。"],
+        ["緊張", "卡片掉下去的聲音一響，我手上的牌也握得更緊了。"],
+        ["反感", "阿翔氣到把大家的牌掃掉，其他人想繼續玩也不行。"],
+        ["厭惡", "我很討厭有人一生氣就動桌上的東西。我會離遠一點。"],
+        ["擔心", "以後阿翔一輸就沉下臉，我可能不太敢坐他旁邊。"],
+        ["為難", "我想把牌撿起來，又怕阿翔以為我在叫他整理。"],
+        ["心疼", "阿翔被笑一定不好受。可他掃牌後，我反而不敢關心他。"],
+        ["失望", "本來還能好好說「別笑我」，後來大家只能等老師過來。"]
+      ],
+      [
+        ["不安", "小珊笑人家太弱，我也會怕輸了就被她笑。"],
+        ["排斥", "下次小珊揪我玩，我可能先想一下，怕她又拿輸贏笑人。"],
+        ["不屑", "笑別人輸了，一點也不能讓我覺得小珊玩得比較好。"],
+        ["生氣", "我不喜歡小珊說「太弱了」。桌遊本來就會有人輸。"],
+        ["尷尬", "大家本來在看分數，突然只剩笑聲跟回罵，我不知道要看哪裡。"],
+        ["不信任", "如果我還不會玩，我不太想讓小珊教我，怕她先笑我。"],
+        ["害怕", "阿翔一掃牌，我就往後退。以後他生氣，我不太敢接近。"],
+        ["反感", "小珊用嘲笑開頭，阿翔又罵回去。我不想再坐在中間聽。"]
+      ],
+      [
+        ["失望", "本來大家還想再玩一局。兩個人都吼起來，我就不想玩了。"],
+        ["緊張", "他們一邊吼一邊靠近，我連請他們停一下都說不出口。"],
+        ["害怕", "我怕阿翔下一次生氣又把東西掃下去，所以會離桌子遠一點。"],
+        ["心疼", "輸了還被笑很不好受。只要阿翔願意說，他本來可以找我們幫忙。"],
+        ["厭惡", "我很討厭大家把別人的尷尬當笑話，下次我會先離開。"],
+        ["戒備", "兩人一提到剛才那局我就會小心，怕一句話又讓他們吵起來。"],
+        ["為難", "我兩個都認識，可是看到他們那樣，我不知道要不要邀他們同桌。"],
+        ["反感", "小珊後來還在指責，阿翔也只顧回嘴。我本來想玩的心情都沒了。"]
+      ]
     ]
   }
 ];
@@ -1073,19 +1182,35 @@ function advanceObserver(r){
   const { x,z } = world.spawn;
   r.spots = r.people.slice(2).map((person,i) => {
     faceTo(person,x,z);
-    return makeHotspot(person,witnesses[i],person.userData.top+0.28,0);
+    const target = makeHotspot(person, null, person.userData.top+0.28, 0);
+    Object.assign(target.userData, { thoughts:shuffle(witnesses[i]), thoughtIndex:0 });
+    return target;
   });
   world.interactive.push(...r.spots);
   showObserverReflection(r);
 }
 function showObserverReflection(r){
-  const visited = r.viewed.size;
-  const total = r.spots.length;
-  if (visited === total){
-    showObserverPanel({ buttons:[{ label:'換我上場', onClick: () => playScenario(state.practice) }] });
-  } else {
-    showObserverPanel({ body:`看看其他同學頭上的「？」（${visited}／${total}）` });
+  const { viewed, spots, activeThought } = r;
+  const buttons = [];
+  if (activeThought){
+    const info = activeThought.userData;
+    if (info.thoughtIndex+1 < info.thoughts.length){
+      buttons.push({ label:'再看一個想法', onClick: () => {
+        info.thoughtIndex++;
+        displayWitnessThought(activeThought);
+        showObserverReflection(r);
+      } });
+    }
   }
+  const complete = viewed.size === spots.length;
+  if (complete) buttons.push({ label:'換我上場', onClick: () => playScenario(state.practice) });
+  const progress = complete ? '' : `看看其他同學頭上的「？」（${viewed.size}／${spots.length}）`;
+  showObserverPanel({ body:progress, buttons });
+}
+function displayWitnessThought(target){
+  const { thoughts, thoughtIndex } = target.userData;
+  const [emotion, text] = thoughts[thoughtIndex];
+  say(target.parent, `【${emotion}】\n${wrapN(text, 11)}`, '#FFF0C2', 0.17);
 }
 function showWitnessThought(r, target){
   if (r.activeThought === target) return;
@@ -1097,11 +1222,9 @@ function showWitnessThought(r, target){
   }
   r.activeThought = target;
   target.userData.q.visible = false;
-  say(target.parent, wrapN(target.userData.text, 12), '#FFF0C2', 0.19);
-  if (!r.viewed.has(target)){
-    r.viewed.add(target);
-    showObserverReflection(r);
-  }
+  r.viewed.add(target);
+  displayWitnessThought(target);
+  showObserverReflection(r);
 }
 
 /* ======================== 第二件事：親身練習 ======================== */
@@ -1109,6 +1232,23 @@ const PRACTICE_TAG = '第 2 件事｜換我上場';
 const SUPPORT = { classroom:'老師', corridor:'值勤老師', playground:'值勤老師', anqin:'陳老師' };
 const REPAIR = '「我剛剛口氣很衝。等我一下，我想把話說清楚。」';
 const LEAVE = '先拉開距離，走到旁邊';
+const FEELINGS = ['很緊繃', '有點緊繃', '比較放鬆'];
+const ACTION_LABELS = {
+  clue:'查看線索', ask:'先問清楚', talk:'說出自己的需求', insult:'用帶刺的話回應',
+  repair:'換個說法再開口', boundary:'再說清楚一次', away:'拉開距離',
+  seek:'走去找老師', help:'向老師說明'
+};
+function recordAction(r, type){
+  const action = { type };
+  r.current.actions.push(action);
+  return action;
+}
+function askFeeling(title, next){
+  showPanel({ title, buttons:[
+    ...FEELINGS.map(feeling => ({ label:feeling, onClick: () => next(feeling) })),
+    { label:'跳過', onClick: () => next(null) }
+  ] });
+}
 function setupScenario(w, r){
   const afterSchool = r.sc.place === 'anqin';
   if (afterSchool) w.spawn.z = 2.85;
@@ -1117,7 +1257,7 @@ function setupScenario(w, r){
   const front = V(-Math.sin(s.rot), 0, -Math.cos(s.rot));
   const left = front.clone().applyAxisAngle(UP, Math.PI/2);
   const opp = addPerson(w, r.npc, s.x + front.x*distance + left.x*0.75, s.z + front.z*distance + left.z*0.75, s.x, s.z);
-  r.current = { pauses:0, first:null, follow:null, result:'' };
+  r.current = { actions:[], first:null, follow:null, result:'' };
   Object.assign(r, { mode:'practice', opp, adult:null, phase:'opening', pressureStart:0, pressured:false });
   r.spots = [
     makeHotspot(opp, r.face, opp.userData.top + 0.28),
@@ -1134,17 +1274,24 @@ function setupScenario(w, r){
 function pauseButton(r, resume){ return { label:'先停一下', onClick: () => pausePractice(r, resume) }; }
 function pausePractice(r, resume){
   const pressedAt = elapsed;
-  r.current.pauses++;
+  const action = recordAction(r, 'pause');
   r.phase = 'pause';
   const i = tweens.findIndex(tw => tw.obj === r.opp);
   if (i !== -1) tweens.splice(i, 1);
-  const start = performance.now();
-  showPanel({ title:'先停一下', body:'注意一下，手有沒有握緊？可以跟著圈圈慢慢吐一口氣。',
-    breath:{ start, ms:BREATH_MS },
-    buttons:[{ label:'準備好了，繼續', onClick: () => {
-      r.pressureStart += elapsed - pressedAt;
-      resume();
-    } }] });
+  askFeeling('停一下之前，身體感覺如何？', before => {
+    action.before = before;
+    const start = performance.now();
+    showPanel({ title:'先停一下', body:'注意一下手和肩膀，可以跟著圈圈慢慢吐一口氣。',
+      breath:{ start, ms:BREATH_MS },
+      buttons:[{ label:'準備好了，繼續', onClick: () => {
+        action.ms = Math.max(0, performance.now()-start);
+        askFeeling('停了一下，現在身體感覺如何？', after => {
+          action.after = after;
+          r.pressureStart += elapsed - pressedAt;
+          resume();
+        });
+      } }] });
+  });
 }
 function showPractice(r){
   r.phase = 'opening';
@@ -1188,6 +1335,7 @@ function speakPractice(r, line, done, back){
 function firstReply(r, option){
   const [type, label, accident, intentional] = option;
   r.current.first = { type, label };
+  recordAction(r, type);
   const response = type !== 'insult' && r.persists
     ? `${r.npc.name}回了一句：「我又沒怎樣。」事情還沒處理好。`
     : r.intent === 'acc' ? accident : intentional;
@@ -1206,7 +1354,8 @@ function showFollowup(r, response){
       pauseButton(r, () => showFollowup(r, response)),
       { label:repair ? '換個方式再開口' : '再說清楚一次', onClick: () => {
         speakPractice(r, line, () => {
-          r.current.follow = { type:repair ? 'repair' : 'boundary', label:line };
+          r.current.follow = { label:line };
+          recordAction(r, repair ? 'repair' : 'boundary');
           retreatPerson(r.opp, 0.35);
           say(r.opp, '我聽到了。');
           const result = r.persists ? '對方聽到了，還沒有答應。你可以離開，或找老師一起處理。'
@@ -1242,18 +1391,21 @@ function safeSpot(){
     THREE.MathUtils.clamp(s.z + 0.6, minZ, maxZ));
 }
 function stepAway(r){
-  r.current.left = true;
+  recordAction(r, 'away');
   teleport(safeSpot());
   say(r.opp, null);
+  showAway(r);
+}
+function showAway(r){
   r.phase = 'away';
   showPanel({ title:'你先拉開了距離', body:'你可以在這裡停一下，也可以請大人一起處理。',
-    buttons:[pauseButton(r, () => stepAway(r)), helpButton(r, () => stepAway(r)),
+    buttons:[pauseButton(r, () => showAway(r)), helpButton(r, () => showAway(r)),
       { label:'完成這一局', onClick: () => finishPractice(r, '你先離開衝突現場，給自己一點空間。') }] });
 }
 function seekHelp(r, back){
   const name = SUPPORT[r.sc.place];
   const spot = safeSpot();
-  r.current.left = true;
+  recordAction(r, 'seek');
   if (!r.adult) r.adult = addPerson(world, { name, shirt:'#2a9d8f', h:1.6 }, spot.x, spot.z - 1.5, spot.x, spot.z);
   teleport(spot);
   say(r.opp, null);
@@ -1261,6 +1413,7 @@ function seekHelp(r, back){
   const line = '「剛剛有件事讓我很不舒服，可以請你幫我一起處理嗎？」';
   speakPractice(r, line, () => {
     r.current.help = { label:line };
+    recordAction(r, 'help');
     say(r.adult, '好，我先聽你說。');
     conclude(r, `${name}停下來聽你說，陪你一起處理剛剛發生的事。`);
   }, back);
@@ -1270,10 +1423,22 @@ function conclude(r, result){
   showPanel({ title:'後來……', body:result, buttons:[{ label:'完成這一局', onClick: () => finishPractice(r, result) }] }, 0.3);
 }
 function finishPractice(r, result){
-  r.current.result = result;
-  r.attempts.push(r.current);
-  state.finished = true;
-  go('hub');
+  const attempt = r.current;
+  const complete = () => {
+    attempt.result = result;
+    r.attempts.push(attempt);
+    state.finished = true;
+    go('hub');
+  };
+  if (attempt.actions.some(action => action.type === 'pause')){
+    complete();
+  } else {
+    r.phase = 'finishFeeling';
+    askFeeling('這件事結束後，身體感覺如何？', feeling => {
+      attempt.endFeeling = feeling;
+      complete();
+    });
+  }
 }
 function escalate(r){
   if (r.intent !== 'int' || r.pressured || !['opening','choose'].includes(r.phase) || elapsed - r.pressureStart < ESC_SEC) return;
@@ -1283,22 +1448,36 @@ function escalate(r){
   const direction = cp.sub(r.opp.position).setY(0);
   if (direction.length() > 1.5) tween(r.opp, r.opp.position.clone().addScaledVector(direction.normalize(), 0.25), 0.45);
 }
-function showResult(){
+function describeAction(action){
+  if (action.type !== 'pause') return ACTION_LABELS[action.type];
+  const seconds = Math.round(action.ms/100)/10;
+  const duration = seconds < 0.1 ? '不到 0.1 秒' : `約 ${seconds} 秒`;
+  const feelings = [];
+  if (action.before) feelings.push(`停前 ${action.before}`);
+  if (action.after) feelings.push(`停後 ${action.after}`);
+  return `先停一下，${duration}${feelings.length ? '\n　' + feelings.join(' → ') : ''}`;
+}
+function showResult(page=0){
   const r = state.practice;
   const a = r.attempts.at(-1);
-  const lines = [];
-  if (a.pauses) lines.push('你有主動停一下，給自己時間再決定。');
-  if (a.first?.type === 'ask') lines.push('你選擇先問清楚發生了什麼事。');
-  if (a.first?.type === 'talk') lines.push('你選擇告訴對方希望他怎麼做。');
-  if (a.first?.type === 'insult') lines.push('你一開始用帶刺的話回應。');
-  if (a.follow?.type === 'repair') lines.push('你換了一個說法，讓對話可以繼續。');
-  if (a.follow?.type === 'boundary') lines.push('對方沒有立刻配合，你又說清楚一次。');
-  if (a.left) lines.push('你拉開了距離。');
-  if (a.help) lines.push('你選擇請大人幫忙。');
+  const perPage = 3;
+  const first = page*perPage;
+  const pages = Math.max(1, Math.ceil(a.actions.length/perPage));
+  const last = page+1 === pages;
+  const lines = a.actions.slice(first, first+perPage).map((action,i) => `${first+i+1}. ${describeAction(action)}`);
   const carry = a.help?.label || a.follow?.label || (SPEAK.has(a.first?.type) && a.first.label) || '「我先停一下，等一下再說。」';
-  showPanel({ title:'這一次，你做了什麼？', body:lines.join('\n') || a.result,
-    note:`下次可以說 ${quoteOf(carry) ? '「' + quoteOf(carry) + '」' : carry}`,
-    buttons:[{ label:'回遊戲選單', onClick: () => showRoundMenu() }] });
+  const note = [];
+  if (last){
+    if (a.endFeeling) note.push(`結束時自評：${a.endFeeling}`);
+    const quote = quoteOf(carry);
+    note.push(`下次可以說：${quote ? '「' + quote + '」' : carry}`);
+  }
+  const buttons = [];
+  if (!last) buttons.push({ label:'下一頁', onClick: () => showResult(page+1) });
+  if (page > 0) buttons.push({ label:'上一頁', onClick: () => showResult(page-1) });
+  buttons.push({ label:'回遊戲選單', onClick: () => showRoundMenu() });
+  showPanel({ title:'這一局的行動順序', tag:pages > 1 ? `${page+1}／${pages}` : undefined,
+    body:lines.join('\n') || a.result, note:note.join('\n'), buttons });
 }
 function showRoundMenu(message){
   const exitLabel = renderer.xr.getSession() ? '退出 VR' : '回到開始畫面';
@@ -1540,7 +1719,7 @@ function showEntryScreen(){
   for (const key of Object.keys(keys)) delete keys[key];
 }
 const ALLTEXT = JSON.stringify(BANK) + JSON.stringify(OBSERVER_EPISODES) + JSON.stringify(OPENINGS) +
-  '今天有兩件事旁觀同學鉛筆盒被撞退開幫忙老師先停一下輪到我換上場開始呼吸吐氣回應說話講清楚拉距離倒帶重試下一局值勤準備看看這次做了什麼結束查看回顧遊戲選單退出回到開始畫面莒光國小0123456789';
+  '今天有兩件事旁觀同學鉛筆盒被撞退開幫忙老師先停一下輪到我換上場開始呼吸吐氣回應說話講清楚拉距離倒帶重試下一局值勤準備看看再一個想法現在身體感覺緊繃放鬆跳過行動順序秒上下這次做了什麼結束查看回顧遊戲選單退出回到開始畫面莒光國小0123456789';
 const fontsReady = Promise.race([
   Promise.all([document.fonts.load(`700 40px "Noto Sans TC"`, ALLTEXT), document.fonts.load(`500 40px "Noto Sans TC"`, ALLTEXT)]).catch(()=>{}),
   new Promise(r => setTimeout(r, 4000))
