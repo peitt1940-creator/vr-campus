@@ -873,10 +873,16 @@ function playScenario(r){
 }
 function quoteOf(text){ return text.match(/「([^」]+)」/)?.[1] || null; }
 function wrapN(t, n=11){
-  const lines = []; let line = '';
-  for (const ch of t){
-    line += ch;
-    if (line.length >= n && !NO_START.includes(ch)){ lines.push(line); line = ''; }
+  const lines = [];
+  const characters = [...t];
+  let line = '';
+  for (let i=0; i<characters.length; i++){
+    line += characters[i];
+    const next = characters[i+1];
+    if (line.length >= n && (!next || !NO_START.includes(next))){
+      lines.push(line);
+      line = '';
+    }
   }
   if (line) lines.push(line);
   return lines.join('\n');
