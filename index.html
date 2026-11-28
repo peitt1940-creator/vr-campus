@@ -21,6 +21,7 @@
   #cross{position:fixed;left:50%;top:50%;width:12px;height:12px;margin:-6px 0 0 -6px;border-radius:50%;border:2px solid #fff;box-shadow:0 0 0 1px rgba(0,0,0,.4);display:none;z-index:5;pointer-events:none}
   #vrBtn:disabled{background:#b9c4c2;cursor:not-allowed}
   #deskBtn{background:#E8F4F1;color:#2A9D8F;border:3px solid #2A9D8F}
+  .soundPref{display:flex;gap:8px;align-items:center;margin-top:14px;font-size:15px}
   #msg{font-size:14px;color:#b5523b;margin-top:10px;min-height:1em}
   #hint{position:fixed;left:12px;bottom:10px;color:#fff;font-size:13px;background:rgba(0,0,0,.45);padding:6px 10px;border-radius:8px;display:none;z-index:5}
 </style>
@@ -37,6 +38,7 @@
   <p class="sub">練習先停一下，再決定怎麼回應。</p>
   <button id="vrBtn" class="btn" disabled>載入中…</button>
   <button id="deskBtn" class="btn">用電腦試玩</button>
+  <label class="soundPref"><input id="ambientToggle" type="checkbox" checked> 播放第一幕環境音</label>
   <div id="msg"></div>
   <h2>Quest 手把操作</h2>
   <ul>
@@ -423,6 +425,7 @@ function makePerson({ name=null, shirt='#4a90d9', pants='#34495e', hair='#2b1d14
   const armR = new THREE.Group(); armR.position.set( 0.2*s, hip+0.42*s, 0); body.add(armR);
   box(armL, 0.08*s,0.4*s,0.09*s, shirt, 0,-0.2*s,0);
   box(armR, 0.08*s,0.4*s,0.09*s, shirt, 0,-0.2*s,0);
+  for (const arm of [armL,armR]) box(arm, 0.078*s,0.075*s,0.085*s, skin, 0,-0.423*s,0);
   const head = new THREE.Mesh(new THREE.SphereGeometry(0.135*s, 16, 12), mat(skin));
   head.position.set(0, hip+0.6*s, 0); body.add(head);
   const hairM = new THREE.Mesh(new THREE.SphereGeometry(0.145*s, 16, 8, 0, Math.PI*2, 0, Math.PI*0.36), mat(hair));
@@ -850,18 +853,102 @@ const BUILDERS = { hub:buildHub, classroom:buildClassroom, corridor:buildCorrido
 /* ======================== Tween ======================== */
 const tweens = [];
 function tween(obj, to, dur=0.6, done){ tweens.push({ obj, from: obj.position.clone(), to: to.clone(), t:0, dur, done }); }
+function tweenRotation(obj, to, dur, done){ tweens.push({ obj, from:obj.quaternion.clone(), to, t:0, dur, done, rotation:true }); }
+
+/* ======================== 第一幕環境聲 ======================== */
+let playbackContext = null;
+let observerAudio = null;
+const soundBuffers = new Map();
+
+function unlockObserverAudio(){
+  if (!document.getElementById('ambientToggle').checked) return;
+  const Context = window.AudioContext || window.webkitAudioContext;
+  if (!Context) return;
+  try {
+    playbackContext ||= new Context();
+    playbackContext.resume().catch(() => {});
+  } catch {
+    // Keep the story playable in browsers that cannot start audio.
+  }
+}
+function loadObserverSound(name){
+  if (!soundBuffers.has(name)){
+    const pending = fetch(new URL(`./audio/${name}.wav`, document.baseURI))
+      .then(response => {
+        if (!response.ok) throw new Error('Audio file unavailable');
+        return response.arrayBuffer();
+      })
+      .then(samples => playbackContext.decodeAudioData(samples))
+      .catch(() => {
+        soundBuffers.delete(name);
+        return null;
+      });
+    soundBuffers.set(name, pending);
+  }
+  return soundBuffers.get(name);
+}
+function prepareObserverAudio(episode){
+  if (!playbackContext || !document.getElementById('ambientToggle').checked) return;
+  loadObserverSound(episode.place);
+  if (episode.contact) loadObserverSound(episode.contact.sound);
+}
+function startObserverAudio(episode){
+  stopObserverAudio();
+  if (!playbackContext || !document.getElementById('ambientToggle').checked) return;
+  observerAudio = { sources:new Set() };
+  playObserverSound(episode.place, true, 0.34);
+}
+function playObserverSound(name, loop=false, volume=0.51){
+  const playback = observerAudio;
+  if (!playback) return;
+  loadObserverSound(name).then(buffer => {
+    if (!buffer || observerAudio !== playback) return;
+    const source = playbackContext.createBufferSource();
+    const channel = playbackContext.createGain();
+    source.buffer = buffer;
+    source.loop = loop;
+    source.connect(channel).connect(playbackContext.destination);
+    const now = playbackContext.currentTime;
+    if (loop){
+      channel.gain.setValueAtTime(0, now);
+      channel.gain.linearRampToValueAtTime(volume, now+0.55);
+    } else {
+      channel.gain.value = volume;
+    }
+    const track = { source, channel };
+    playback.sources.add(track);
+    source.onended = () => {
+      source.disconnect();
+      channel.disconnect();
+      playback.sources.delete(track);
+    };
+    source.start();
+  });
+}
+function stopObserverAudio(){
+  const playback = observerAudio;
+  observerAudio = null;
+  if (!playback) return;
+  const now = playbackContext.currentTime;
+  for (const { source, channel } of playback.sources){
+    channel.gain.cancelScheduledValues(now);
+    channel.gain.setTargetAtTime(0, now, 0.035);
+    source.stop(now+0.16);
+  }
+}
 
 /* ======================== 遊戲流程 ======================== */
 let cur = null;
 
 function showWelcome(){
   showPanel({ title:'怎麼玩？',
-    body:'先看同學怎麼吵起來，再點三位旁觀同學頭上的「？」看看他們在想什麼。\n\n輪到你時，可以先停一下、開口回應、拉開距離或找老師幫忙。',
+    body:'先看同學怎麼吵起來，再點三位旁觀同學頭上的「？」各看一個想法。\n\n輪到你時，可以先停一下、開口回應、拉開距離或找老師幫忙。',
     buttons:[{ label:'開始', onClick:startRound }] });
 }
 function startRound(){
   if (busy) return;
   const episode = pickObserver();
+  prepareObserverAudio(episode);
   state.practice = pickPractice(episode.id);
   state.finished = false;
   go(episode.place, w => setupObserver(w,episode));
@@ -925,11 +1012,13 @@ const OBSERVER_SPEED = 0.8;
 const OBSERVER_EPISODES = [
   {
     id:'c1', place:'classroom', stage:[0.2, 1.9], cast:['小宇','阿哲','品妍','小安','宇辰'], argumentZ:0.76,
+    contact:{ step:0, actor:1, arm:'armL', prop:0, sound:'case', mark:[0.59,0.55],
+      touch:[0.328,0.769,0.215], sweep:[0.35,0.769,0.365], returnTo:[0.79,0.76], dialogueDelay:1.04 },
     props:[
-      { size:[0.25,0.095,0.13], color:'#EF476F', from:[0.25,0.79,0.12], edge:[0.29,0.79,0.37], to:[0.33,0.05,0.49] },
+      { size:[0.25,0.095,0.13], color:'#EF476F', from:[0.20,0.769,0.215], edge:[0.24,0.769,0.385], to:[0.34,0.07,0.54] },
       ...[-0.16,0.08,0.25].map((x,i) => ({
         size:[0.15,0.02,0.023], color:['#F4A261','#2A9D8F','#3a86ff'][i],
-        from:[0.25,0.79,0.12], edge:[0.25,0.79,0.34], to:[x,0.015,0.45+i*0.12], scattered:true
+        from:[0.21+i*0.035,0.755,0.39], to:[x,0.015,0.48+i*0.13], scattered:true
       }))
     ],
     steps:[
@@ -1012,7 +1101,7 @@ const OBSERVER_EPISODES = [
   },
   {
     id:'p3', place:'playground', stage:[0,1.5], cast:['小宇','阿凱','宇辰','小米','小安'],
-    props:[{ size:[0.25,0.035,0.035], color:'#FFBE0B', from:[0.38,0.48,0.08], to:[0.22,0.03,0.34] }],
+    props:[{ size:[0.25,0.035,0.035], color:'#FFBE0B', from:[0.22,0.03,0.34] }],
     steps:[
       [[1,'接力輸了，都是你跑太慢！'],[0,'你剛剛交棒也沒交好啊！']],
       [[1,'還不是因為你沒接好！'],[0,'你每次都只會怪別人！']],
@@ -1053,9 +1142,11 @@ const OBSERVER_EPISODES = [
   },
   {
     id:'a4', place:'anqin', stage:[0,1.2], cast:['阿翔','小珊','小米','小宇','阿哲'], table:true, argumentZ:0.76, witnessZ:-1.75,
+    contact:{ step:1, actor:0, arm:'armR', prop:1, sound:'card', mark:[-0.64,0.58],
+      touch:[-0.332,0.763,0.265], sweep:[-0.30,0.769,0.43], returnTo:[-0.86,0.76] },
     props:[
-      { size:[0.19,0.02,0.12], color:'#118AB2', from:[0,0.77,0], to:[0.03,0.77,0.04] },
-      { size:[0.19,0.02,0.12], color:'#FFD166', from:[0.16,0.77,0.1], edge:[0.25,0.77,0.42], to:[0.28,0.02,0.60], delay:true }
+      { size:[0.19,0.02,0.12], color:'#118AB2', from:[0,0.763,0] },
+      { size:[0.19,0.02,0.12], color:'#FFD166', from:[-0.237,0.763,0.265], edge:[-0.19,0.763,0.45], to:[-0.15,0.02,0.61] }
     ],
     steps:[
       [[1,'你又輸了，也太弱了吧！'],[0,'你笑什麼？']],
@@ -1130,34 +1221,76 @@ function setupObserver(w, episode){
     return mesh;
   });
   const r = { mode:'observer', episode, people, props, spots:[], viewed:new Set(), activeThought:null, phase:'waiting', step:-1, began:0 };
-  w.onEnter = () => { cur = r; r.began = elapsed; };
+  w.onEnter = () => { cur = r; r.began = elapsed; startObserverAudio(episode); };
 }
+function pushObserverProp(r, contact){
+  const { episode, props } = r;
+  const [stageX,stageZ] = episode.stage;
+  const position = ([x,y,z]) => V(stageX+x,y,stageZ+z);
+  const specs = episode.props;
+  const mesh = props[contact.prop];
+  const spec = specs[contact.prop];
+
+  tween(mesh, position(spec.edge), 0.21/OBSERVER_SPEED, () => {
+    const tilted = new THREE.Quaternion().setFromAxisAngle(V(1,0,0), 0.86);
+    tweenRotation(mesh, tilted, 0.31/OBSERVER_SPEED);
+    tween(mesh, position(spec.to), 0.31/OBSERVER_SPEED, () => playObserverSound(contact.sound));
+    specs.forEach((piece,i) => {
+      if (!piece.scattered) return;
+      const pencil = props[i];
+      pencil.position.copy(position(piece.from));
+      pencil.visible = true;
+      tween(pencil, position(piece.to), (0.30+i*0.04)/OBSERVER_SPEED);
+    });
+  });
+}
+function animateObserverContact(r, contact){
+  const [stageX,stageZ] = r.episode.stage;
+  const actor = r.people[contact.actor];
+  const arm = actor.userData[contact.arm];
+  const rest = arm.quaternion.clone();
+  const [markX,markZ] = contact.mark;
+  const [returnX,returnZ] = contact.returnTo;
+  const worldPoint = ([x,y,z]) => V(stageX+x,y,stageZ+z);
+  const reach = point => {
+    const direction = arm.parent.worldToLocal(worldPoint(point)).sub(arm.position).normalize();
+    return new THREE.Quaternion().setFromUnitVectors(V(0,-1,0), direction);
+  };
+  tween(actor, V(stageX+markX,0,stageZ+markZ), 0.25/OBSERVER_SPEED, () => {
+    tweenRotation(arm, reach(contact.touch), 0.23/OBSERVER_SPEED, () => {
+      // Move the object only after the extended hand reaches it.
+      pushObserverProp(r, contact);
+      tweenRotation(arm, reach(contact.sweep), 0.21/OBSERVER_SPEED, () => {
+        tweenRotation(arm, rest, 0.27/OBSERVER_SPEED, () => {
+          if (contact.actor === 0) arm.rotation.x = -1.05;
+        });
+        tween(actor, V(stageX+returnX,0,stageZ+returnZ), 0.32/OBSERVER_SPEED);
+      });
+    });
+  });
+}
+
 function observerMotion(r, step){
-  const { people, episode, props } = r;
+  const { people, episode } = r;
   const [x,z] = episode.stage;
   const lane = episode.argumentZ ?? 0.12;
-  const move = (mesh, dx, y, dz, seconds, done) =>
-    tween(mesh, V(x+dx,y,z+dz), seconds/OBSERVER_SPEED, done);
+  const contact = episode.contact?.step === step ? episode.contact : null;
+  const walk = (actor, dx, dz, seconds) =>
+    tween(actor, V(x+dx,0,z+dz), seconds/OBSERVER_SPEED);
   if (step === 0){
-    move(people[1], 0.79,0,lane,0.38);
+    if (!contact) walk(people[1], 0.79,lane,0.38);
     people[2].userData.armR.rotation.x = -0.85;
   } else if (step === 1){
-    move(people[2], -1.44,0,0.84,0.48);
+    walk(people[2], -1.44,0.84,0.48);
     people[2].userData.armR.rotation.x = 0;
-    people[0].userData.armR.rotation.x = -1.05;
+    if (!contact) people[0].userData.armR.rotation.x = -1.05;
     people[1].userData.armR.rotation.x = -0.8;
   } else {
-    move(people[0], -0.47,0,lane,0.48);
-    move(people[1], 0.47,0,lane,0.48);
-    move(people[3], 1.52,0,0.86,0.66);
+    walk(people[0], -0.47,lane,0.48);
+    walk(people[1], 0.47,lane,0.48);
+    walk(people[3], 1.52,0.86,0.66);
   }
-  props.forEach((mesh,i) => {
-    const prop = episode.props[i];
-    if (step !== Number(Boolean(prop.delay))) return;
-    mesh.visible = true;
-    if (prop.edge) move(mesh, ...prop.edge, 0.20, () => move(mesh, ...prop.to, 0.27));
-    else move(mesh, ...prop.to, 0.44);
-  });
+  if (contact) animateObserverContact(r, contact);
 }
 function observerBeat(r, step){
   r.phase = 'watch';
@@ -1171,7 +1304,9 @@ function advanceObserver(r){
   if (r.phase !== 'watch') return;
   const { steps, witnesses } = r.episode;
   const lines = steps[r.step];
-  if ((elapsed-r.beatStarted)*OBSERVER_SPEED < 0.45+r.line*2.15) return;
+  const contact = r.episode.contact;
+  const delay = (contact?.step === r.step && contact.dialogueDelay) || 0.45;
+  if ((elapsed-r.beatStarted)*OBSERVER_SPEED < delay+r.line*2.15) return;
   if (r.speaker) say(r.speaker, null);
   r.speaker = null;
   if (r.line < lines.length){
@@ -1188,48 +1323,27 @@ function advanceObserver(r){
   const { x,z } = world.spawn;
   r.spots = r.people.slice(2).map((person,i) => {
     faceTo(person,x,z);
-    const target = makeHotspot(person, null, person.userData.top+0.28, 0);
-    Object.assign(target.userData, { thoughts:shuffle(witnesses[i]), thoughtIndex:0 });
-    return target;
+    return makeHotspot(person, pickOne(witnesses[i]), person.userData.top+0.28, 0);
   });
   world.interactive.push(...r.spots);
   showObserverReflection(r);
 }
 function showObserverReflection(r){
-  const { viewed, spots, activeThought } = r;
-  const buttons = [];
-  if (activeThought){
-    const info = activeThought.userData;
-    if (info.thoughtIndex+1 < info.thoughts.length){
-      buttons.push({ label:'再看一個想法', onClick: () => {
-        info.thoughtIndex++;
-        displayWitnessThought(activeThought);
-        showObserverReflection(r);
-      } });
-    }
+  const { viewed, spots } = r;
+  if (viewed.size === spots.length){
+    showObserverPanel({ buttons:[{ label:'換我上場', onClick: () => playScenario(state.practice) }] });
+  } else {
+    showObserverPanel({ body:`看看其他同學頭上的「？」（${viewed.size}／${spots.length}）` });
   }
-  const complete = viewed.size === spots.length;
-  if (complete) buttons.push({ label:'換我上場', onClick: () => playScenario(state.practice) });
-  const progress = complete ? '' : `看看其他同學頭上的「？」（${viewed.size}／${spots.length}）`;
-  showObserverPanel({ body:progress, buttons });
-}
-function displayWitnessThought(target){
-  const { thoughts, thoughtIndex } = target.userData;
-  const [emotion, text] = thoughts[thoughtIndex];
-  say(target.parent, `【${emotion}】\n${wrapN(text, 11)}`, '#FFF0C2', 0.17);
 }
 function showWitnessThought(r, target){
-  if (r.activeThought === target) return;
-  if (r.activeThought){
-    say(r.activeThought.parent, null);
-    const marker = r.activeThought.userData.q;
-    marker.visible = true;
-    marker.material.opacity = 1;
-  }
+  if (r.activeThought) say(r.activeThought.parent, null);
   r.activeThought = target;
   target.userData.q.visible = false;
+  target.userData.kind = null;
   r.viewed.add(target);
-  displayWitnessThought(target);
+  const [emotion, text] = target.userData.text;
+  say(target.parent, `【${emotion}】\n${wrapN(text, 11)}`, '#FFF0C2', 0.17);
   showObserverReflection(r);
 }
 
@@ -1523,6 +1637,7 @@ function fadeTo(target, ms){ return new Promise(res => { fade = { from: fadeMat.
 async function go(id, setup){
   if (busy) return;
   busy = true; cur = null;
+  stopObserverAudio();
   await fadeTo(1, 300);
   hidePanel();
   if (world) scene.remove(world.group);
@@ -1693,7 +1808,8 @@ renderer.setAnimationLoop(() => {
   if (fade){ fade.t += dt; const k = Math.min(fade.t/fade.dur, 1); fadeMat.opacity = fade.from + (fade.to - fade.from)*k; if (k >= 1){ const r = fade.res; fade = null; r(); } }
   for (let i = tweens.length-1; i >= 0; i--){
     const tw = tweens[i]; tw.t += dt; const k = Math.min(tw.t/tw.dur, 1), e = k<0.5 ? 2*k*k : 1-Math.pow(-2*k+2,2)/2;
-    tw.obj.position.lerpVectors(tw.from, tw.to, e);
+    if (tw.rotation) tw.obj.quaternion.slerpQuaternions(tw.from, tw.to, e);
+    else tw.obj.position.lerpVectors(tw.from, tw.to, e);
     if (k >= 1){ tweens.splice(i,1); tw.done && tw.done(); }
   }
   if (world) animPeople(world.people, cur?.mode === 'observer' ? t*OBSERVER_SPEED : t);
@@ -1716,6 +1832,7 @@ renderer.setAnimationLoop(() => {
 const overlay = document.getElementById('overlay'), vrBtn = document.getElementById('vrBtn'), deskBtn = document.getElementById('deskBtn'), msg = document.getElementById('msg');
 const hint = document.getElementById('hint'), cross = document.getElementById('cross');
 function showEntryScreen(){
+  stopObserverAudio();
   desktop = false;
   overlay.style.display = 'flex';
   hint.style.display = cross.style.display = 'none';
@@ -1725,7 +1842,7 @@ function showEntryScreen(){
   for (const key of Object.keys(keys)) delete keys[key];
 }
 const ALLTEXT = JSON.stringify(BANK) + JSON.stringify(OBSERVER_EPISODES) + JSON.stringify(OPENINGS) +
-  '今天有兩件事旁觀同學鉛筆盒被撞退開幫忙老師先停一下輪到我換上場開始呼吸吐氣回應說話講清楚拉距離倒帶重試下一局值勤準備看看再一個想法現在身體感覺緊繃放鬆跳過行動順序秒上下這次做了什麼結束查看回顧遊戲選單退出回到開始畫面莒光國小0123456789';
+  '今天有兩件事旁觀同學鉛筆盒被撞退開幫忙老師先停一下輪到我換上場開始呼吸吐氣回應說話講清楚拉距離倒帶重試下一局值勤準備看看各一個想法現在身體感覺緊繃放鬆跳過行動順序秒上下這次做了什麼結束查看回顧遊戲選單退出回到開始畫面莒光國小0123456789';
 const fontsReady = Promise.race([
   Promise.all([document.fonts.load(`700 40px "Noto Sans TC"`, ALLTEXT), document.fonts.load(`500 40px "Noto Sans TC"`, ALLTEXT)]).catch(()=>{}),
   new Promise(r => setTimeout(r, 4000))
@@ -1738,6 +1855,8 @@ async function start(){
     await go('hub');
   } else if (panel.c?.roundMenu){
     showRoundMenu();
+  } else if (cur?.mode === 'observer'){
+    startObserverAudio(cur.episode);
   }
 }
 fontsReady.then(async () => {
@@ -1750,6 +1869,7 @@ fontsReady.then(async () => {
 });
 vrBtn.addEventListener('click', async () => {
   if (exiting) return;
+  unlockObserverAudio();
   try {
     const session = await navigator.xr.requestSession('immersive-vr', { optionalFeatures:['local-floor','bounded-floor'] });
     await renderer.xr.setSession(session);
@@ -1763,6 +1883,7 @@ vrBtn.addEventListener('click', async () => {
 });
 deskBtn.addEventListener('click', async () => {
   if (exiting) return;
+  unlockObserverAudio();
   overlay.style.display = 'none'; desktop = true;
   hint.style.display = cross.style.display = 'block';
   camera.position.set(0,1.35,0); pitch = 0;
