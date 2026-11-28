@@ -18,8 +18,6 @@
   #card ul{margin:0;padding-left:20px;font-size:15px;line-height:1.7}
   .btn{display:block;width:100%;font:700 20px inherit;font-family:inherit;padding:14px;border-radius:14px;border:0;cursor:pointer;margin-top:12px}
   #vrBtn{background:#2A9D8F;color:#fff}
-  #micBtn{background:#F4A261;color:#fff}
-  #micBtn:disabled{background:#cfe9e4;color:#2A9D8F}
   #cross{position:fixed;left:50%;top:50%;width:12px;height:12px;margin:-6px 0 0 -6px;border-radius:50%;border:2px solid #fff;box-shadow:0 0 0 1px rgba(0,0,0,.4);display:none;z-index:5;pointer-events:none}
   #vrBtn:disabled{background:#b9c4c2;cursor:not-allowed}
   #deskBtn{background:#E8F4F1;color:#2A9D8F;border:3px solid #2A9D8F}
@@ -37,7 +35,6 @@
 <div id="overlay"><div id="card">
   <h1>VR 好好說話練習場</h1>
   <p class="sub">練習先停一下，再決定怎麼回應。</p>
-  <button id="micBtn" class="btn">① 開啟麥克風（偵測說話音量）</button>
   <button id="vrBtn" class="btn" disabled>載入中…</button>
   <button id="deskBtn" class="btn">用電腦試玩</button>
   <div id="msg"></div>
@@ -45,18 +42,16 @@
   <ul>
     <li>指著按鈕按扳機：選擇</li>
     <li>看向或指著對方身上的「?」：找線索</li>
-    <li>要說話時：按住扳機說，說完放開</li>
     <li>指著地板按扳機：瞬間移動</li>
     <li>搖桿往左右推：轉向</li>
   </ul>
   <h2>電腦操作</h2>
   <ul>
     <li>點按鈕：選擇；點「?」或用畫面中間的圈圈對準：找線索</li>
-    <li>要說話時：按住空白鍵說，說完放開</li>
     <li>按住滑鼠拖曳：轉頭看；W A S D：走路</li>
   </ul>
 </div></div>
-<div id="hint">拖曳轉頭｜WASD 走路｜點擊選擇｜按住空白鍵說話｜中間的圈圈對準「?」找線索</div>
+<div id="hint">拖曳轉頭｜WASD 走路｜點擊選擇｜中間的圈圈對準「?」找線索</div>
 <div id="cross"></div>
 
 <script type="module">
@@ -524,7 +519,7 @@ function addGrab(w, mesh, grab){
 /* ======================== 類型與狀態 ======================== */
 const SPEAK = new Set(['ask', 'talk']);
 const PLACE = { classroom:'教室', corridor:'走廊', playground:'操場', anqin:'安親班' };
-const BREATH_MS = 3000, ESC_SEC = 6, LOUD_X = 2.0;
+const BREATH_MS = 3000, ESC_SEC = 6;
 const OPENINGS = {
   acc:[
     ['咦，怎麼了？', '對方睜大眼睛，好像嚇了一跳。'],
@@ -556,28 +551,6 @@ function pickPractice(observedId){
     persists:intent === 'int' && Math.random() < 0.5, attempts:[] };
 }
 
-/* ======================== 麥克風（只量音量） ======================== */
-const mic = { ok:false, an:null, buf:null, ac:null, base:0, level:0, speaking:false, frames:[] };
-async function enableMic(){
-  const st = await navigator.mediaDevices.getUserMedia({ audio:{ echoCancellation:false, noiseSuppression:false, autoGainControl:false } });
-  const ac = new (window.AudioContext || window.webkitAudioContext)();
-  const an = ac.createAnalyser(); an.fftSize = 1024;
-  ac.createMediaStreamSource(st).connect(an);
-  Object.assign(mic, { ok:true, an, ac, buf:new Float32Array(an.fftSize) });
-}
-function micRms(){
-  mic.an.getFloatTimeDomainData(mic.buf);
-  let s = 0; for (const v of mic.buf) s += v*v;
-  return Math.sqrt(s / mic.buf.length);
-}
-function analyzeSpeech(frames, base){
-  const thr = base ? Math.max(0.006, base*0.35) : 0.01;
-  const voiced = frames.filter(f => f.r > thr);
-  const sec = voiced.reduce((a,f) => a + f.dt, 0);
-  const avg = voiced.length ? voiced.reduce((a,f) => a + f.r, 0)/voiced.length : 0;
-  return { sec, avg };
-}
-
 /* ======================== 面板 ======================== */
 class Panel {
   constructor(w=1.35){
@@ -607,7 +580,7 @@ class Panel {
     }
     if (c.bars){ y += 20; L.barsY = y; y += c.bars.length*86; }
     if (c.note){ ctx.font = `500 36px ${FONT}`; L.note = wrap(ctx, c.note, inner); y += 16; L.noteY = y; y += L.note.length*54; }
-    if (c.breath || c.meter){ y += 24; L.widgetY = y; y += 150; }
+    if (c.breath){ y += 24; L.widgetY = y; y += 150; }
     y += c.low ? 9 : 30;
     const buttonLineHeight = c.low ? 48 : 54;
     const buttonPadding = c.low ? 17 : 23;
@@ -667,7 +640,6 @@ class Panel {
     }
     if (L.note.length){ ctx.fillStyle = '#6b5f52'; ctx.font = `500 36px ${FONT}`; L.note.forEach((l,i) => ctx.fillText(l, pad, L.noteY + i*54)); }
     if (c.breath) this.drawBreath(L.widgetY);
-    if (c.meter) this.drawMeter(L.widgetY);
     ctx.font = `700 40px ${FONT}`;
     L.btns.forEach((r,i) => {
       const off = lock && !r.b.always;
@@ -692,28 +664,10 @@ class Panel {
     ctx.fillText(main, pad + 170, y + 30);
     ctx.font = `500 34px ${FONT}`; ctx.fillStyle = '#6b5f52'; ctx.fillText(sub, pad + 170, y + 92);
   }
-  drawMeter(y){
-    const { ctx, W } = this, pad = 60;
-    ctx.font = `700 40px ${FONT}`; ctx.fillStyle = '#2f4f4a';
-    if (!mic.ok){ ctx.fillText('沒有麥克風：唸完後按「我說完了」', pad, y + 40); return; }
-    const x0 = pad, x1 = W - pad, bw = x1 - x0, top = y + 70, h = 50;
-    const base = mic.base || 0.03;
-    const pos = v => x0 + bw*Math.min(1, v/(base*3));
-    rr(ctx, x0, top, bw, h, 25); ctx.fillStyle = '#E6E1D8'; ctx.fill();
-    ctx.fillStyle = '#BFE5C8'; ctx.fillRect(pos(base*0.35), top, pos(base*LOUD_X) - pos(base*0.35), h);
-    ctx.fillStyle = '#F6C1C1'; ctx.fillRect(pos(base*LOUD_X), top, x1 - pos(base*LOUD_X) - 12, h);
-    ctx.fillStyle = mic.level > base*LOUD_X ? '#d62828' : '#2A9D8F';
-    ctx.fillRect(pos(mic.level) - 8, top - 10, 16, h + 20);
-    ctx.font = `500 30px ${FONT}`; ctx.fillStyle = '#6b5f52';
-    ctx.fillText('太小聲', x0 + 8, top + 10); ctx.fillText('剛好', pos(base) - 30, top + 10);
-    ctx.textAlign = 'right'; ctx.fillText('太大聲', x1 - 20, top + 10); ctx.textAlign = 'left';
-    ctx.font = `700 40px ${FONT}`; ctx.fillStyle = mic.speaking ? '#d62828' : '#2f4f4a';
-    ctx.fillText(mic.speaking ? '● 偵測音量中，說完放開' : '按住扳機（電腦：按住空白鍵）開始說', pad, y + 6);
-  }
   tick(){
     if (!this.mesh.visible || !this.c) return;
     const now = performance.now(), c = this.c;
-    const live = c.meter || (c.breath && now < c.breath.start + c.breath.ms + 150);
+    const live = c.breath && now < c.breath.start + c.breath.ms + 150;
     if (live && now - this.lastDraw > 70) this.draw();
     else if (this.locked() !== this.lastLocked) this.draw();
   }
@@ -785,7 +739,7 @@ function buildHub(){
   sign.position.set(0, 7.6, -12.45); g.add(sign);
   box(g, 0.1,8,0.1, '#cccccc', -5,4,-8);
   box(g, 1.2,0.8,0.02, '#e63946', -4.4,7.4,-8);
-  w.onEnter = () => state.finished ? showResult() : showWelcome();
+  w.onEnter = () => state.finished ? showRoundMenu() : showWelcome();
   return w;
 }
 
@@ -899,23 +853,11 @@ function tween(obj, to, dur=0.6, done){ tweens.push({ obj, from: obj.position.cl
 
 /* ======================== 遊戲流程 ======================== */
 let cur = null;
-let speakCb = null;
 
 function showWelcome(){
   showPanel({ title:'怎麼玩？',
     body:'先看同學怎麼吵起來，再點三位旁觀同學頭上的「？」看看他們在想什麼。\n\n輪到你時，可以先停一下、開口回應、拉開距離或找老師幫忙。',
-    buttons:[{ label:'開始', onClick: () => mic.ok && !mic.base ? showCalib() : startRound() }] });
-}
-function showCalib(msg){
-  showPanel({ title:'用平常的音量說一句話', big:'「我準備好了。」',
-    body:msg || '跟平常在教室跟同學講話一樣大聲就好。', meter:true,
-    buttons:[{ label:'跳過音量練習', onClick: () => { mic.ok = false; startRound(); } }] });
-  speakCb = res => {
-    if (res.sec < 0.5) return showCalib('沒有聽清楚，按住久一點，再說一次。');
-    mic.base = Math.max(0.01, res.avg);
-    speakCb = null;
-    startRound();
-  };
+    buttons:[{ label:'開始', onClick:startRound }] });
 }
 function startRound(){
   if (busy) return;
@@ -924,7 +866,11 @@ function startRound(){
   state.finished = false;
   go(episode.place, w => setupObserver(w,episode));
 }
-function playScenario(r){ go(r.sc.place, w => setupScenario(w, r)); }
+function playScenario(r){
+  if (busy) return;
+  state.finished = false;
+  go(r.sc.place, w => setupScenario(w, r));
+}
 function quoteOf(text){ return text.match(/「([^」]+)」/)?.[1] || null; }
 function wrapN(t, n=11){
   const lines = []; let line = '';
@@ -1190,8 +1136,6 @@ function pausePractice(r, resume){
   const pressedAt = elapsed;
   r.current.pauses++;
   r.phase = 'pause';
-  speakCb = null;
-  mic.speaking = false;
   const i = tweens.findIndex(tw => tw.obj === r.opp);
   if (i !== -1) tweens.splice(i, 1);
   const start = performance.now();
@@ -1222,56 +1166,50 @@ function showChoices(r){
 function showWords(r, constructive, impulsive){
   r.phase = 'choose';
   const buttons = constructive.map(option => ({ label:option[1], onClick: () => {
-    speakPractice(r, option[1], vol => firstReply(r, option, vol), () => showWords(r, constructive, impulsive));
+    speakPractice(r, option[1], () => firstReply(r, option), () => showWords(r, constructive, impulsive));
   } }));
-  if (impulsive) buttons.push({ label:impulsive[1], onClick: () => firstReply(r, impulsive, null) });
+  if (impulsive) buttons.push({ label:impulsive[1], onClick: () => firstReply(r, impulsive) });
   buttons.push(pauseButton(r, () => showWords(r, constructive, impulsive)));
   buttons.push({ label:'回到回應選單', onClick: () => showChoices(r) });
   showPanel({ title:'你會說哪一句？', buttons }, 0.3);
 }
-function speakPractice(r, line, done, back, msg){
+function speakPractice(r, line, done, back){
   r.phase = 'speak';
-  const buttons = [
-    pauseButton(r, () => speakPractice(r, line, done, back)),
-    mic.ok ? { label:'換個做法', onClick: () => { speakCb = null; back(); } } : { label:'我說完了', onClick: () => done(null) }
-  ];
-  showPanel({ title:'把這句話說出來', big:quoteOf(line) || line, body:msg,
-    meter:true, buttons }, 0.3);
-  if (!mic.ok) return;
-  speakCb = res => {
-    if (res.sec < 0.4) return speakPractice(r, line, done, back, '按住久一點，再說一次。');
-    speakCb = null;
-    done(res.avg > mic.base*LOUD_X ? 'loud' : 'ok');
-  };
+  showPanel({
+    title:'練習說這句話',
+    big:quoteOf(line) || line,
+    buttons:[
+      { label:'我說完了', onClick:done },
+      pauseButton(r, () => speakPractice(r, line, done, back)),
+      { label:'換個做法', onClick:back }
+    ]
+  }, 0.3);
 }
-function firstReply(r, option, vol){
+function firstReply(r, option){
   const [type, label, accident, intentional] = option;
-  r.current.first = { type, label, vol };
-  const reacted = type === 'insult' || vol === 'loud' || r.persists;
-  const response = vol === 'loud' ? `${r.npc.name}往後退了一點：「你講得好大聲，我嚇了一跳。」`
-    : (type !== 'insult' && r.persists) ? `${r.npc.name}回了一句：「我又沒怎樣。」事情還沒處理好。`
+  r.current.first = { type, label };
+  const response = type !== 'insult' && r.persists
+    ? `${r.npc.name}回了一句：「我又沒怎樣。」事情還沒處理好。`
     : r.intent === 'acc' ? accident : intentional;
-  if (vol === 'loud') retreatPerson(r.opp, 0.38);
   say(r.opp, quoteOf(response) || '……');
-  if (reacted) showFollowup(r, response);
+  if (type === 'insult' || r.persists) showFollowup(r, response);
   else conclude(r, response);
 }
 function showFollowup(r, response){
   r.phase = 'follow';
   const first = r.current.first;
-  const repair = first.type === 'insult' || first.vol === 'loud';
+  const repair = first.type === 'insult';
   const boundary = r.opts.find(o => o[0] === 'talk')?.[1] || '「我不喜歡這樣。請你先停一下。」';
   const line = repair ? REPAIR : boundary;
   showPanel({ title:'你還可以怎麼做？', body:response,
     buttons:[
       pauseButton(r, () => showFollowup(r, response)),
       { label:repair ? '換個方式再開口' : '再說清楚一次', onClick: () => {
-        speakPractice(r, line, vol => {
-          r.current.follow = { type:repair ? 'repair' : 'boundary', label:line, vol };
+        speakPractice(r, line, () => {
+          r.current.follow = { type:repair ? 'repair' : 'boundary', label:line };
           retreatPerson(r.opp, 0.35);
-          say(r.opp, vol === 'loud' ? '我嚇了一跳。' : '我聽到了。');
-          const result = vol === 'loud' ? '對方被音量嚇了一跳。你可以先離開，或找老師幫忙。'
-            : r.persists ? '對方聽到了，還沒有答應。你可以離開，或找老師一起處理。'
+          say(r.opp, '我聽到了。');
+          const result = r.persists ? '對方聽到了，還沒有答應。你可以離開，或找老師一起處理。'
             : '對方停下來聽。你們可以等冷靜一點，再把事情說清楚。';
           showAfterSpeaking(r, result);
         }, () => showFollowup(r, response));
@@ -1285,7 +1223,7 @@ function showAfterSpeaking(r, result){
   showPanel({ title:'接下來……', body:result, buttons:[
     { label:LEAVE, onClick: () => stepAway(r) },
     helpButton(r, () => showAfterSpeaking(r, result)),
-    { label:'看看這次做了什麼', onClick: () => finishPractice(r, result) }
+    { label:'完成這一局', onClick: () => finishPractice(r, result) }
   ] });
 }
 function retreatPerson(person, distance){
@@ -1310,7 +1248,7 @@ function stepAway(r){
   r.phase = 'away';
   showPanel({ title:'你先拉開了距離', body:'你可以在這裡停一下，也可以請大人一起處理。',
     buttons:[pauseButton(r, () => stepAway(r)), helpButton(r, () => stepAway(r)),
-      { label:'看看這次做了什麼', onClick: () => finishPractice(r, '你先離開衝突現場，給自己一點空間。') }] });
+      { label:'完成這一局', onClick: () => finishPractice(r, '你先離開衝突現場，給自己一點空間。') }] });
 }
 function seekHelp(r, back){
   const name = SUPPORT[r.sc.place];
@@ -1321,15 +1259,15 @@ function seekHelp(r, back){
   say(r.opp, null);
   say(r.adult, '發生什麼事了？');
   const line = '「剛剛有件事讓我很不舒服，可以請你幫我一起處理嗎？」';
-  speakPractice(r, line, vol => {
-    r.current.help = { label:line, vol };
+  speakPractice(r, line, () => {
+    r.current.help = { label:line };
     say(r.adult, '好，我先聽你說。');
     conclude(r, `${name}停下來聽你說，陪你一起處理剛剛發生的事。`);
   }, back);
 }
 function conclude(r, result){
   r.phase = 'done';
-  showPanel({ title:'後來……', body:result, buttons:[{ label:'看看這次做了什麼', onClick: () => finishPractice(r, result) }] }, 0.3);
+  showPanel({ title:'後來……', body:result, buttons:[{ label:'完成這一局', onClick: () => finishPractice(r, result) }] }, 0.3);
 }
 function finishPractice(r, result){
   r.current.result = result;
@@ -1350,22 +1288,44 @@ function showResult(){
   const a = r.attempts.at(-1);
   const lines = [];
   if (a.pauses) lines.push('你有主動停一下，給自己時間再決定。');
-  if (a.first?.type === 'ask') lines.push('你先問了對方發生什麼事。');
-  if (a.first?.type === 'talk') lines.push('你說出了希望對方怎麼做。');
+  if (a.first?.type === 'ask') lines.push('你選擇先問清楚發生了什麼事。');
+  if (a.first?.type === 'talk') lines.push('你選擇告訴對方希望他怎麼做。');
   if (a.first?.type === 'insult') lines.push('你一開始用帶刺的話回應。');
-  if (a.first?.vol === 'loud') lines.push('第一次開口的音量比平常大。');
   if (a.follow?.type === 'repair') lines.push('你換了一個說法，讓對話可以繼續。');
   if (a.follow?.type === 'boundary') lines.push('對方沒有立刻配合，你又說清楚一次。');
-  if (a.follow?.vol === 'loud') lines.push('再次開口的音量比平常大。');
   if (a.left) lines.push('你拉開了距離。');
-  if (a.help) lines.push('你開口請大人幫忙。');
+  if (a.help) lines.push('你選擇請大人幫忙。');
   const carry = a.help?.label || a.follow?.label || (SPEAK.has(a.first?.type) && a.first.label) || '「我先停一下，等一下再說。」';
   showPanel({ title:'這一次，你做了什麼？', body:lines.join('\n') || a.result,
     note:`下次可以說 ${quoteOf(carry) ? '「' + quoteOf(carry) + '」' : carry}`,
+    buttons:[{ label:'回遊戲選單', onClick: () => showRoundMenu() }] });
+}
+function showRoundMenu(message){
+  const exitLabel = renderer.xr.getSession() ? '退出 VR' : '回到開始畫面';
+  showPanel({ title:'本局結束', body:message, roundMenu:true,
     buttons:[
-      { label:'倒帶，重試第 2 件事', onClick: () => playScenario(r) },
-      { label:'開始新一輪', onClick: startRound }
+      { label:'換下一局', onClick:startRound },
+      { label:'重試第 2 件事', onClick: () => playScenario(state.practice) },
+      { label:'查看這局回顧', onClick:showResult },
+      { label:exitLabel, onClick:exitGame }
     ] });
+}
+let exiting = false;
+async function exitGame(){
+  if (busy || exiting) return;
+  exiting = true;
+  try {
+    const session = renderer.xr.getSession();
+    if (session) await session.end();
+    state.finished = false;
+    state.practice = null;
+    started = false;
+    showEntryScreen();
+  } catch {
+    showRoundMenu('暫時無法退出 VR，請再試一次。');
+  } finally {
+    exiting = false;
+  }
 }
 
 /* ======================== 切換環境 ======================== */
@@ -1377,7 +1337,7 @@ let fade = null;
 function fadeTo(target, ms){ return new Promise(res => { fade = { from: fadeMat.opacity, to: target, t:0, dur: ms/1000, res }; fadeMesh.visible = true; }); }
 async function go(id, setup){
   if (busy) return;
-  busy = true; cur = null; speakCb = null; mic.speaking = false;
+  busy = true; cur = null;
   await fadeTo(1, 300);
   hidePanel();
   if (world) scene.remove(world.group);
@@ -1453,10 +1413,6 @@ function updateGaze(dt, extra){
   }
 }
 
-/* ======================== 說話（按住錄音量） ======================== */
-function speakStart(){ if (!speakCb || !mic.ok || mic.speaking) return false; if (mic.ac.state === 'suspended') mic.ac.resume(); mic.speaking = true; mic.frames = []; return true; }
-function speakEnd(){ if (!mic.speaking) return; mic.speaking = false; const res = analyzeSpeech(mic.frames, mic.base); const cb = speakCb; cb && cb(res); }
-
 /* ======================== VR 手把 ======================== */
 const controllers = [];
 const factory = new XRControllerModelFactory();
@@ -1470,12 +1426,7 @@ for (let i=0;i<2;i++){
   ret.rotation.x = -Math.PI/2; ret.visible = false; scene.add(ret); c.userData.reticle = ret;
   c.addEventListener('connected', e => { c.userData.input = e.data; line.visible = e.data.targetRayMode === 'tracked-pointer'; });
   c.addEventListener('disconnected', () => { c.userData.input = null; });
-  c.addEventListener('selectstart', () => {
-    const h = c.userData.hit;
-    if (speakCb && !(h && h.kind === 'panel' && panel.idx(h.uv) >= 0)){ if (speakStart()) c.userData.speaking = true; return; }
-    act(h);
-  });
-  c.addEventListener('selectend', () => { if (c.userData.speaking){ c.userData.speaking = false; speakEnd(); } });
+  c.addEventListener('selectstart', () => act(c.userData.hit));
   player.add(c);
   const grip = renderer.xr.getControllerGrip(i);
   grip.add(factory.createControllerModel(grip));
@@ -1513,14 +1464,8 @@ function readSticks(){
 let yaw = 0, pitch = 0, drag = null, desktop = false;
 const keys = {};
 const mouse = new THREE.Vector2();
-window.addEventListener('keydown', e => {
-  keys[e.code] = true;
-  if (e.code === 'Space' && !e.repeat && !renderer.xr.isPresenting){ e.preventDefault(); speakStart(); }
-});
-window.addEventListener('keyup', e => {
-  keys[e.code] = false;
-  if (e.code === 'Space' && !renderer.xr.isPresenting) speakEnd();
-});
+window.addEventListener('keydown', e => { keys[e.code] = true; });
+window.addEventListener('keyup', e => { delete keys[e.code]; });
 const cv = renderer.domElement;
 cv.addEventListener('pointerdown', e => { drag = { x:e.clientX, y:e.clientY, moved:0 }; });
 cv.addEventListener('pointermove', e => {
@@ -1566,7 +1511,6 @@ renderer.setAnimationLoop(() => {
     tw.obj.position.lerpVectors(tw.from, tw.to, e);
     if (k >= 1){ tweens.splice(i,1); tw.done && tw.done(); }
   }
-  if (mic.ok){ const v = micRms(); mic.level += (v - mic.level)*0.35; if (mic.speaking) mic.frames.push({ r:v, dt }); }
   if (world) animPeople(world.people, cur?.mode === 'observer' ? t*OBSERVER_SPEED : t);
   if (cur?.mode === 'observer') advanceObserver(cur);
   else if (cur?.mode === 'practice') escalate(cur);
@@ -1584,48 +1528,62 @@ renderer.setAnimationLoop(() => {
 });
 
 /* ======================== 開始畫面 ======================== */
-const overlay = document.getElementById('overlay'), vrBtn = document.getElementById('vrBtn'), deskBtn = document.getElementById('deskBtn'), micBtn = document.getElementById('micBtn'), msg = document.getElementById('msg');
-micBtn.addEventListener('click', async () => {
-  try { await enableMic(); micBtn.textContent = '✓ 麥克風已開啟'; micBtn.disabled = true; msg.textContent = ''; }
-  catch (err){ msg.textContent = '麥克風開不了（' + err.name + '），一樣可以玩，只是不偵測音量。'; }
-});
+const overlay = document.getElementById('overlay'), vrBtn = document.getElementById('vrBtn'), deskBtn = document.getElementById('deskBtn'), msg = document.getElementById('msg');
+const hint = document.getElementById('hint'), cross = document.getElementById('cross');
+function showEntryScreen(){
+  desktop = false;
+  overlay.style.display = 'flex';
+  hint.style.display = cross.style.display = 'none';
+  camera.position.set(0,1.35,0);
+  camera.rotation.set(0,0,0);
+  pitch = 0;
+  for (const key of Object.keys(keys)) delete keys[key];
+}
 const ALLTEXT = JSON.stringify(BANK) + JSON.stringify(OBSERVER_EPISODES) + JSON.stringify(OPENINGS) +
-  '今天有兩件事旁觀同學鉛筆盒被撞退開幫忙老師先停一下輪到我換上場開始呼吸吐氣回應說話講清楚拉距離音量剛好倒帶重試下一次值勤準備看看這次做了什麼莒光國小0123456789';
+  '今天有兩件事旁觀同學鉛筆盒被撞退開幫忙老師先停一下輪到我換上場開始呼吸吐氣回應說話講清楚拉距離倒帶重試下一局值勤準備看看這次做了什麼結束查看回顧遊戲選單退出回到開始畫面莒光國小0123456789';
 const fontsReady = Promise.race([
   Promise.all([document.fonts.load(`700 40px "Noto Sans TC"`, ALLTEXT), document.fonts.load(`500 40px "Noto Sans TC"`, ALLTEXT)]).catch(()=>{}),
   new Promise(r => setTimeout(r, 4000))
 ]);
 let started = false;
-async function start(){ await fontsReady; if (!started){ started = true; await go('hub'); } }
+async function start(){
+  await fontsReady;
+  if (!started){
+    started = true;
+    await go('hub');
+  } else if (panel.c?.roundMenu){
+    showRoundMenu();
+  }
+}
 fontsReady.then(async () => {
   if (navigator.xr && await navigator.xr.isSessionSupported('immersive-vr').catch(() => false)){
-    vrBtn.disabled = false; vrBtn.textContent = '② 進入 VR';
+    vrBtn.disabled = false; vrBtn.textContent = '進入 VR';
   } else {
     vrBtn.textContent = '這台裝置不支援 VR';
     msg.textContent = msg.textContent || '要用 VR 玩，請在 Quest 2 的瀏覽器打開這個網址。';
   }
 });
 vrBtn.addEventListener('click', async () => {
+  if (exiting) return;
   try {
     const session = await navigator.xr.requestSession('immersive-vr', { optionalFeatures:['local-floor','bounded-floor'] });
     await renderer.xr.setSession(session);
-    if (mic.ac && mic.ac.state === 'suspended') mic.ac.resume();
     overlay.style.display = 'none'; desktop = false;
-    document.getElementById('hint').style.display = 'none'; document.getElementById('cross').style.display = 'none';
+    hint.style.display = cross.style.display = 'none';
     camera.rotation.set(0,0,0);
     needRespawn = true;
+    session.addEventListener('end', showEntryScreen, { once:true });
     await start();
-    session.addEventListener('end', () => { overlay.style.display = 'flex'; camera.position.set(0,1.35,0); camera.rotation.set(0,0,0); });
   } catch (err){ msg.textContent = '無法進入 VR：' + err.message; }
 });
 deskBtn.addEventListener('click', async () => {
-  if (mic.ac && mic.ac.state === 'suspended') mic.ac.resume();
+  if (exiting) return;
   overlay.style.display = 'none'; desktop = true;
-  document.getElementById('hint').style.display = 'block'; document.getElementById('cross').style.display = 'block';
+  hint.style.display = cross.style.display = 'block';
   camera.position.set(0,1.35,0); pitch = 0;
   await start();
 });
-window.__game = { go, state, get world(){ return world; }, get cur(){ return cur; }, panel, BANK, mic, revealClue, speakStart, speakEnd, get speakCb(){ return speakCb; } };
+window.__game = { go, state, get world(){ return world; }, get cur(){ return cur; }, panel, BANK, revealClue };
 </script>
 </body>
 </html>
