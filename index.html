@@ -1145,7 +1145,9 @@ function showWitnessThought(r, target){
   if (r.activeThought === target) return;
   if (r.activeThought){
     say(r.activeThought.parent, null);
-    r.activeThought.userData.q.visible = true;
+    const marker = r.activeThought.userData.q;
+    marker.visible = true;
+    marker.material.opacity = 1;
   }
   r.activeThought = target;
   target.userData.q.visible = false;
@@ -1446,7 +1448,7 @@ function updateGaze(dt, extra){
   (extra || []).forEach(o => hitSet.add(o));
   for (const s of live){
     const q = s.userData.q;
-    if (hitSet.has(s)){ s.userData.dwell += dt; q.scale.setScalar(1); q.material.color.set('#ffffff'); q.material.opacity = 0.6 + 0.4*Math.sin(elapsed*12); if (s.userData.dwell > 0.8) revealClue(s); }
+    if (hitSet.has(s)){ s.userData.dwell += dt; q.material.opacity = 0.6 + 0.4*Math.sin(elapsed*12); if (s.userData.dwell > 0.8) revealClue(s); }
     else { s.userData.dwell = Math.max(0, s.userData.dwell - dt); q.material.opacity = 1; }
   }
 }
