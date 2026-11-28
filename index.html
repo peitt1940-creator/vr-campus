@@ -36,7 +36,7 @@
 <body>
 <div id="overlay"><div id="card">
   <h1>VR 好好說話練習場</h1>
-  <p class="sub">今天在教室、走廊、操場、安親班，會遇到 6 件讓人生氣的事。</p>
+  <p class="sub">每輪兩件事：先旁觀同學吵架，再換你練習怎麼回應。</p>
   <button id="micBtn" class="btn">① 開啟麥克風（偵測說話音量）</button>
   <button id="vrBtn" class="btn" disabled>載入中…</button>
   <button id="deskBtn" class="btn">用電腦試玩</button>
@@ -345,7 +345,7 @@ window.addEventListener('resize', () => {
   renderer.setSize(window.innerWidth, window.innerHeight);
 });
 
-const V = () => new THREE.Vector3();
+const V = (x=0, y=0, z=0) => new THREE.Vector3(x, y, z);
 const UP = new THREE.Vector3(0,1,0);
 const BOX = new THREE.BoxGeometry(1,1,1);
 const MATS = {};
@@ -517,34 +517,38 @@ function addGrab(w, mesh, grab){
 
 
 /* ======================== 類型與狀態 ======================== */
-const TYPES = {
-  hit:   { name:'動手／衝動行為', calm:-2, clear:-1 },
-  insult:{ name:'說話帶刺',       calm:-1, clear: 0 },
-  hold:  { name:'先忍下來',       calm: 1, clear:-1 },
-  adult: { name:'找大人幫忙',     calm: 1, clear: 1 },
-  ask:   { name:'先問清楚',       calm: 2, clear: 1 },
-  talk:  { name:'好好講出來',     calm: 2, clear: 2 }
-};
-const SPEAK = { ask:true, talk:true };
+const SPEAK = new Set(['ask', 'talk']);
 const PLACE = { classroom:'教室', corridor:'走廊', playground:'操場', anqin:'安親班' };
-const ROUND = 6, BREATH_MS = 3000, ESC_SEC = 6, LOUD_X = 2.0;
-const FACE = {
-  acc:['他的眼睛睜得很大，好像嚇了一跳。','他的臉有點紅，看起來很慌張。','他張著嘴，好像想說什麼又說不出來。'],
-  int:['他的嘴角往上翹，在偷笑。','他一直盯著你，在等你的反應。','他跟旁邊的人交換了一個眼神。']
+const BREATH_MS = 3000, ESC_SEC = 6, LOUD_X = 2.0;
+const OPENINGS = {
+  acc:[
+    ['咦，怎麼了？', '對方睜大眼睛，好像嚇了一跳。'],
+    ['啊，等一下。', '對方停下動作，轉過頭來看你。']
+  ],
+  int:[
+    ['怎樣？', '對方看著你，等你的反應。'],
+    ['有什麼事嗎？', '對方的嘴角有點上揚。']
+  ]
 };
-const TAUNT = {
-  int:['你看什麼看？','怎樣？要哭了喔？','哈哈，生氣了！','不爽喔？'],
-  acc:['呃……怎麼了嗎？','你……還好嗎？','我是不是做錯什麼了？']
-};
-const state = { round:[], idx:0, log:[], seen:[], finished:false };
+const state = { practice:null, seen:new Set(), finished:false };
 const shuffle = a => { a = a.slice(); for (let i=a.length-1;i>0;i--){ const j = Math.random()*(i+1)|0; [a[i],a[j]] = [a[j],a[i]]; } return a; };
 const pickOne = a => a[Math.random()*a.length|0];
-function pickRound(){
-  let pool = BANK.filter(s => !state.seen.includes(s.id));
-  if (pool.length < ROUND){ state.seen = []; pool = BANK.slice(); }
-  const picks = shuffle(pool).slice(0, ROUND);
-  picks.forEach(s => state.seen.push(s.id));
-  return picks.map(sc => ({ sc, intent: Math.random() < 0.5 ? 'acc' : 'int', opts: shuffle(sc.o), face:null, attempts:[] }));
+function pickPractice(){
+  const eligible = BANK.filter(sc => sc.id !== 'c1');
+  let pool = eligible.filter(sc => !state.seen.has(sc.id));
+  if (!pool.length){ state.seen.clear(); pool = eligible; }
+  const sc = pickOne(pool);
+  state.seen.add(sc.id);
+  const classmates = [...new Map(BANK.filter(item => item.place === sc.place)
+    .map(item => [item.npc.name, item.npc])).values()];
+  const npc = pickOne(classmates);
+  const fill = text => text.replaceAll(sc.npc.name, npc.name);
+  const intent = Math.random() < 0.5 ? 'acc' : 'int';
+  const [opening, face] = pickOne(OPENINGS[intent]);
+  const opts = shuffle(sc.o.filter(o => o[0] === 'insult' || SPEAK.has(o[0]))
+    .map(([type, label, accident, , intentional]) => [type, fill(label), fill(accident), fill(intentional)]));
+  return { sc, npc, event:fill(sc.event), clue:fill(sc[intent]), intent, opening, face, opts,
+    persists:intent === 'int' && Math.random() < 0.5, attempts:[] };
 }
 
 /* ======================== 麥克風（只量音量） ======================== */
@@ -654,7 +658,7 @@ class Panel {
       });
     }
     if (L.note.length){ ctx.fillStyle = '#6b5f52'; ctx.font = `500 36px ${FONT}`; L.note.forEach((l,i) => ctx.fillText(l, pad, L.noteY + i*54)); }
-    if (c.breath) this.drawBreath(L.widgetY, lock);
+    if (c.breath) this.drawBreath(L.widgetY);
     if (c.meter) this.drawMeter(L.widgetY);
     ctx.font = `700 40px ${FONT}`;
     L.btns.forEach((r,i) => {
@@ -668,15 +672,15 @@ class Panel {
     });
     this.tex.needsUpdate = true;
   }
-  drawBreath(y, lock){
+  drawBreath(y){
     const { ctx } = this, pad = 60, b = this.c.breath;
     const left = Math.max(0, b.start + b.ms - performance.now()), k = 1 - left/b.ms, breathing = left > 0;
     const r = breathing ? 28 + 34*Math.sin(k*Math.PI) : 40;
     ctx.beginPath(); ctx.arc(pad + 70, y + 75, 66, 0, Math.PI*2); ctx.fillStyle = '#E8F4F1'; ctx.fill();
-    ctx.beginPath(); ctx.arc(pad + 70, y + 75, r, 0, Math.PI*2); ctx.fillStyle = breathing ? '#7cc7bd' : lock ? '#F4A261' : ACCENT; ctx.fill();
+    ctx.beginPath(); ctx.arc(pad + 70, y + 75, r, 0, Math.PI*2); ctx.fillStyle = breathing ? '#7cc7bd' : ACCENT; ctx.fill();
     ctx.font = `700 46px ${FONT}`; ctx.fillStyle = '#2f4f4a';
-    const main = breathing ? (k < 0.5 ? '先吸一口氣……' : '慢慢吐氣……') : lock ? '再找一下線索' : '好，可以回應了';
-    const sub = breathing ? `${Math.ceil(left/1000)} 秒` : lock ? (this.c.waitText ? this.c.waitText() : '') : '想好了就按下面的按鈕';
+    const main = breathing ? (k < 0.35 ? '輕輕吸一口氣……' : '慢慢吐氣……') : '想好了就繼續';
+    const sub = breathing ? `${Math.ceil(left/1000)} 秒` : '你可以照自己的速度來';
     ctx.fillText(main, pad + 170, y + 30);
     ctx.font = `500 34px ${FONT}`; ctx.fillStyle = '#6b5f52'; ctx.fillText(sub, pad + 170, y + 92);
   }
@@ -696,7 +700,7 @@ class Panel {
     ctx.fillText('太小聲', x0 + 8, top + 10); ctx.fillText('剛好', pos(base) - 30, top + 10);
     ctx.textAlign = 'right'; ctx.fillText('太大聲', x1 - 20, top + 10); ctx.textAlign = 'left';
     ctx.font = `700 40px ${FONT}`; ctx.fillStyle = mic.speaking ? '#d62828' : '#2f4f4a';
-    ctx.fillText(mic.speaking ? '● 錄音中，說完放開' : '按住扳機（電腦：按住空白鍵）開始說', pad, y + 6);
+    ctx.fillText(mic.speaking ? '● 偵測音量中，說完放開' : '按住扳機（電腦：按住空白鍵）開始說', pad, y + 6);
   }
   tick(){
     if (!this.mesh.visible || !this.c) return;
@@ -869,183 +873,395 @@ const tweens = [];
 function tween(obj, to, dur=0.6, done){ tweens.push({ obj, from: obj.position.clone(), to: to.clone(), t:0, dur, done }); }
 
 /* ======================== 遊戲流程 ======================== */
-let cur = null;           // 目前這一題
-let speakCb = null;       // 說話模式：放開時呼叫
+let cur = null;
+let speakCb = null;
+
 function showWelcome(){
-  showPanel({ tag:'開始前', title:'今天會遇到 6 件事',
-    body:'每一件事，都有人做了讓你生氣的事。有時候對方是故意的，有時候是不小心的。\n\n1. 先跟著圈圈深呼吸\n2. 看對方身上的「?」找線索\n3. 想好了再回應，要講的話要真的說出口\n\n講話直接沒關係，重點是對方聽得進去。',
+  showPanel({ title:'今天有兩件事', body:'先站在旁邊，看兩位同學怎麼吵起來。接著換你遇到一件事，練習在想回嘴的時候先停一下。',
     buttons:[{ label:'開始', onClick: () => mic.ok && !mic.base ? showCalib() : startRound() }] });
 }
 function showCalib(msg){
-  showPanel({ tag:'麥克風測試', title:'用平常的音量說一句話', color:ACCENT,
-    big:'「我準備好了。」', body: msg || '跟平常在教室跟同學講話一樣大聲就好。', meter:true,
-    buttons:[{ label:'跳過，不偵測音量', always:true, onClick: () => { mic.ok = false; startRound(); } }] });
+  showPanel({ title:'用平常的音量說一句話', big:'「我準備好了。」',
+    body:msg || '跟平常在教室跟同學講話一樣大聲就好。', meter:true,
+    buttons:[{ label:'跳過音量練習', onClick: () => { mic.ok = false; startRound(); } }] });
   speakCb = res => {
     if (res.sec < 0.5) return showCalib('沒有聽清楚，按住久一點，再說一次。');
     mic.base = Math.max(0.01, res.avg);
-    speakCb = null; startRound();
+    speakCb = null;
+    startRound();
   };
 }
 function startRound(){
-  state.round = pickRound(); state.idx = 0; state.log = []; state.finished = false;
-  nextScene();
+  if (busy) return;
+  state.practice = pickPractice();
+  state.finished = false;
+  go('classroom', setupObserver);
 }
-function nextScene(){
-  if (state.idx >= state.round.length){ state.finished = true; go('hub'); return; }
-  playScenario(state.round[state.idx]);
+function playScenario(r){ go(r.sc.place, w => setupScenario(w, r)); }
+function quoteOf(text){ return text.match(/「([^」]+)」/)?.[1] || null; }
+function wrapN(t, n=11){
+  const lines = []; let line = '';
+  for (const ch of t){
+    line += ch;
+    if (line.length >= n && !NO_START.includes(ch)){ lines.push(line); line = ''; }
+  }
+  if (line) lines.push(line);
+  return lines.join('\n');
 }
-function playScenario(r){ if (r.attempts.length) r.opts = shuffle(r.sc.o); go(r.sc.place, w => setupScenario(w, r)); }
-function quoteOf(text){ const m = text.match(/「([^」]{1,14})」/); return m ? m[1] : null; }
-function quotesAll(text){ const m = text.match(/「[^」]+」/g); return m ? m.join('') : text; }
-function wrapN(t, n=11){ const out = []; let line = ''; for (const ch of t){ line += ch; if (line.length >= n && !NO_START.includes(ch)){ out.push(line); line = ''; } } if (line) out.push(line); return out.join('\n'); }
+function addPerson(w, config, x, z, towardX, towardZ){
+  const person = makePerson(config);
+  person.position.set(x, 0, z);
+  faceTo(person, towardX, towardZ);
+  w.group.add(person);
+  w.people.push(person);
+  return person;
+}
+function makeHotspot(person, text, y, x=0.32){
+  const target = new THREE.Mesh(new THREE.SphereGeometry(0.14, 14, 10), new THREE.MeshBasicMaterial({ transparent:true, opacity:0, depthWrite:false }));
+  target.position.set(x, y, 0.12);
+  const q = makeLabel('?', { h:0.19, bg:'#FFD166', border:'#3A3226' });
+  target.add(q);
+  person.add(target);
+  Object.assign(target.userData, { kind:'clue', text, q, dwell:0 });
+  return target;
+}
+function revealClue(target){
+  const r = cur;
+  if (!r?.spots.includes(target) || !target.userData.kind) return;
+  const { q, text } = target.userData;
+  target.remove(q);
+  target.userData.kind = null;
+  const label = makeLabel(wrapN(text, 12), { h:0.10, bg:'#FFF0C2', border:'#c9a227', size:44 });
+  label.position.z = 0.05;
+  target.add(label);
+  if (r.mode === 'observer'){
+    r.found.push(text);
+    showObserverReflection(r);
+  }
+}
 
-function makeHotspot(opp, key, y, side){
-  const u = opp.userData;
-  const sph = new THREE.Mesh(new THREE.SphereGeometry(key === 'face' ? 0.2 : 0.26, 10, 8), new THREE.MeshBasicMaterial({ transparent:true, opacity:0, depthWrite:false }));
-  sph.position.set(0, y, 0.05); sph.userData.kind = 'clue'; sph.userData.key = key; opp.add(sph);
-  const q = makeLabel('?', { h:0.16, bg:'rgba(255,209,102,0.97)', border:'#3A3226' });
-  q.position.set(side*0.32, y, 0); opp.add(q);
-  sph.userData.q = q; sph.userData.dwell = 0;
-  return sph;
-}
-function setupScenario(w, r){
-  const sc = r.sc, s = w.spawn;
-  const f = new THREE.Vector3(-Math.sin(s.rot), 0, -Math.cos(s.rot));
-  const left = f.clone().applyAxisAngle(UP, Math.PI/2);
-  const opp = makePerson({ name: sc.npc.name, shirt: sc.npc.shirt, hair: sc.npc.hair || '#2b1d14' });
-  opp.position.set(s.x + f.x*2.3 + left.x*0.75, 0, s.z + f.z*2.3 + left.z*0.75);
-  faceTo(opp, s.x, s.z);
-  w.group.add(opp); w.people.push(opp);
-  r.face = r.face || pickOne(FACE[r.intent]);
-  Object.assign(r, { opp, phase:'observe', found:{}, clues:[], t0:0, esc:0, breathStart:0 });
-  r.spots = [ makeHotspot(opp, 'face', opp.userData.top - 0.2, 1), makeHotspot(opp, 'body', opp.userData.top*0.6, -1) ];
-  w.interactive.push(...r.spots);
-  if (r.intent === 'int') say(opp, '哼', '#ffffff');
-  w.onEnter = () => { cur = r; r.t0 = elapsed; r.breathStart = performance.now(); showObserve(r); };
-}
-function revealClue(sp){
-  const r = cur; if (!r || r.found[sp.userData.key] || (r.phase !== 'observe' && r.phase !== 'choose')) return;
-  const key = sp.userData.key;
-  const text = key === 'face' ? r.face : r.sc[r.intent];
-  r.found[key] = true; r.clues.push(text);
-  const q = sp.userData.q; const opp = r.opp;
-  opp.remove(q);
-  const lb = makeLabel(wrapN(text), { h:0.085, bg:'rgba(255,240,194,0.97)', border:'#c9a227', size:44 });
-  lb.position.copy(q.position); lb.position.x *= 2.3; opp.add(lb);
-  sp.userData.kind = null;
-  if (r.phase === 'observe') showObserve(r);
-  else if (r.phase === 'choose' && panel.mesh.visible) panel.set(panel.c);
-}
-function showObserve(r){
-  const sc = r.sc;
-  const c = { tag:`${PLACE[sc.place]}｜第 ${state.idx+1} 件，共 ${ROUND} 件`, title: sc.title, color:'#E76F51',
-    body: sc.event, clues: r.clues,
-    breath:{ start:r.breathStart, ms:BREATH_MS },
-    ready: () => performance.now() > r.breathStart + BREATH_MS && r.clues.length > 0,
-    waitText: () => '看對方身上的黃色「?」',
-    buttons:[{ label:'我想好了，要回應', onClick: () => showChoices(r) }] };
-  if (panel.mesh.visible && panel.c && panel.c.tag === c.tag && panel.c.title === c.title){ panel.set(c); }
-  else showPanel(c, 0.3);
-}
-function showChoices(r){
-  r.phase = 'choose';
-  showPanel({ tag:`${PLACE[r.sc.place]}｜你會怎麼做？`, title: r.sc.title, color:'#E76F51', clues: r.clues,
-    buttons: r.opts.map(o => ({ label:o[1], onClick: () => choose(r, o) })) }, 0.3);
-}
-function choose(r, o){
-  r.phase = 'respond';
-  if (SPEAK[o[0]]) return showSpeak(r, o);
-  finishAttempt(r, o, null);
-}
-function showSpeak(r, o, msg){
-  r.phase = 'speak';
-  showPanel({ tag:`${PLACE[r.sc.place]}｜說出口`, title:'把這句話說出來', color:ACCENT,
-    big: quotesAll(o[1]), body: msg || `對著${r.sc.npc.name}說。`, meter:true,
-    buttons:[{ label: mic.ok ? '換一個回應' : '我說完了', always:true, onClick: () => { speakCb = null; mic.ok ? showChoices(r) : finishAttempt(r, o, 'none'); } }] }, 0.3);
-  if (!mic.ok){ speakCb = null; return; }
-  speakCb = res => {
-    if (res.sec < 0.4) return showSpeak(r, o, `${r.sc.npc.name}好像沒聽到，大聲一點再說一次。`);
-    speakCb = null;
-    finishAttempt(r, o, res.avg > mic.base*LOUD_X ? 'loud' : 'ok');
+/* ======================== 第一件事：旁觀 ======================== */
+const OBSERVER_STEPS = [
+  { cue:'鉛筆盒剛掉下來', lines:[[0,'你故意的喔？'],[1,'啊！我沒看到。']] },
+  { cue:'第一句話越說越大聲', lines:[[0,'你每次都這樣！'],[1,'你兇什麼啦！']] },
+  { cue:'兩個人越站越近', lines:[[0,'你還說！'],[1,'你想怎樣？'],[3,'我去找老師。']] }
+];
+const WITNESSES = [
+  '我本來想幫忙，後來有點怕被罵。',
+  '他們越靠越近，我就想離遠一點。'
+];
+function setupObserver(w){
+  w.spawn = { x:0.2, z:3.7, rot:0 };
+  const people = [
+    addPerson(w, { name:'小宇', shirt:'#F4A261' }, -0.3, 1.55, 0.95, 1.8),
+    addPerson(w, { name:'阿哲', shirt:'#3a86ff' }, 1.28, 1.1, -0.3, 1.55),
+    addPerson(w, { name:'品妍', shirt:'#ff70a6' }, -0.95, 2.1, 0.2, 1.6),
+    addPerson(w, { name:'小安', shirt:'#8ac926' }, 1.3, 2.1, 0.2, 1.6)
+  ];
+  const pencilCase = box(w.group, 0.25, 0.095, 0.13, '#EF476F', 0.45, 0.83, 1.9);
+  const pencils = [-0.18, 0.06, 0.23].map((dx, i) =>
+    box(w.group, 0.15, 0.02, 0.023, ['#F4A261','#2A9D8F','#3a86ff'][i], 0.47 + dx, 0.015, 2.28 + i*0.15));
+  pencils.forEach(pencil => { pencil.visible = false; });
+  const r = { mode:'observer', people, poses:people.map(p => ({ position:p.position.clone(), rotation:p.rotation.y })), pencilCase, pencils, spots:[], found:[], phase:'intro', step:-1 };
+  w.onEnter = () => {
+    cur = r;
+    showPanel({ tag:'第 1 件事｜旁觀', title:'鉛筆盒被撞掉', body:'你在隔壁桌旁。看看小宇和阿哲說了什麼，也留意旁邊兩位同學的反應。',
+      buttons:[{ label:'開始看', onClick: () => observerBeat(r, 0) }] });
   };
 }
-function finishAttempt(r, o, vol){
-  r.phase = 'done';
-  const acc = r.intent === 'acc', who = r.sc.npc.name;
-  let text = acc ? o[2] : o[4], rel = acc ? o[3] : o[5];
-  if (vol === 'loud'){
-    text = `你說的話沒問題，但聲音太大了。\n\n${who}皺起眉頭：「你幹嘛用吼的？」` + (acc ? '他愣在那裡，不知道該不該道歉。' : '他沒照你說的做。');
-    rel = -1;
+function observerBeat(r, step, replay=false){
+  r.phase = 'watch';
+  r.step = step;
+  r.replay = replay;
+  r.beatStarted = elapsed;
+  r.line = 0;
+  r.people.forEach(p => say(p, null));
+  const [student, other, helper, classmate] = r.people;
+  if (replay){
+    r.people.forEach((person, i) => {
+      person.position.copy(r.poses[i].position);
+      person.rotation.y = r.poses[i].rotation;
+      person.userData.armR.rotation.x = 0;
+    });
+    r.pencilCase.position.set(0.45, 0.83, 1.9);
+    r.pencilCase.rotation.y = 0;
+    if (step > 0){
+      r.pencilCase.position.set(0.5, 0.05, 2.26);
+      r.pencilCase.rotation.y = 0.6;
+    }
+    r.pencils.forEach(pencil => { pencil.visible = step > 0; });
   }
-  r.attempts.push({ type:o[0], rel, vol, clues:r.clues.length });
-  let entry = state.log.find(l => l.id === r.sc.id);
-  if (!entry){ entry = { id:r.sc.id, title:r.sc.title, intent:r.intent, r }; state.log.push(entry); }
-  const q = quoteOf(text); const bad = o[0] === 'hit' || o[0] === 'insult' || vol === 'loud';
-  say(r.opp, q || '……', bad ? '#FFD6D6' : '#D8F3DC');
-  if (o[0] === 'hit'){ const back = r.opp.position.clone().sub(camera.getWorldPosition(V())).setY(0).normalize().multiplyScalar(0.5); tween(r.opp, r.opp.position.clone().add(back), 0.3); }
-  const last = state.idx >= state.round.length - 1;
-  const btns = [];
-  if (rel <= 0) btns.push({ label:'倒帶，再試一次', onClick: () => playScenario(r) });
-  btns.push({ label: last ? '放學了，看今天的結果' : '下一件事', onClick: () => { state.idx++; nextScene(); } });
-  const tag = `${PLACE[r.sc.place]}｜${TYPES[o[0]].name}` + (vol === 'ok' ? '｜音量剛好' : vol === 'loud' ? '｜太大聲' : '');
-  showPanel({ tag, title:'後來……', color: bad || rel < 0 ? '#E76F51' : ACCENT,
-    body: text, note: acc ? `這次${who}其實是不小心的。` : `這次${who}是故意的。`, buttons: btns }, 0.3);
+  if (step === 0){
+    tween(other, V(1.08, 0, 1.65), 0.35);
+    tween(r.pencilCase, V(0.5, 0.05, 2.26), 0.35, () => {
+      r.pencilCase.rotation.y = 0.6;
+      r.pencils.forEach(pencil => { pencil.visible = true; });
+    });
+    helper.userData.armR.rotation.x = -0.85;
+  } else if (step === 1){
+    student.userData.armR.rotation.x = -1.1;
+    other.userData.armR.rotation.x = -0.8;
+    helper.userData.armR.rotation.x = 0;
+    tween(helper, V(-1.15, 0, 2.32), 0.45);
+  } else {
+    tween(student, V(-0.07, 0, 1.62), 0.45);
+    tween(other, V(0.86, 0, 1.27), 0.45);
+    tween(classmate, V(1.66, 0, 2.55), 0.55);
+    student.userData.armR.rotation.x = -1.1;
+    other.userData.armR.rotation.x = -0.8;
+  }
+  showPanel({ tag:'第 1 件事｜旁觀', title:OBSERVER_STEPS[step].cue }, 0.51);
 }
-function escalate(r){
-  if (!r || (r.phase !== 'observe' && r.phase !== 'choose') || busy) return;
-  const n = Math.floor((elapsed - r.t0) / ESC_SEC);
-  if (n <= r.esc || r.esc >= 4) return;
-  r.esc = n;
-  const lines = TAUNT[r.intent];
-  if (r.intent === 'acc' && r.esc > lines.length) return;
-  say(r.opp, lines[(r.esc - 1) % lines.length], '#ffffff');
-  if (r.intent === 'int'){
-    const cp = camera.getWorldPosition(V()); cp.y = 0;
-    const d = cp.clone().sub(r.opp.position).setY(0);
-    if (d.length() > 1.25){ const to = r.opp.position.clone().add(d.normalize().multiplyScalar(0.35)); tween(r.opp, to, 0.5, () => faceTo(r.opp, cp.x, cp.z)); }
+function advanceObserver(r){
+  if (r.phase !== 'watch') return;
+  const beat = OBSERVER_STEPS[r.step];
+  if (elapsed - r.beatStarted < 0.45 + r.line*2.15) return;
+  r.people.forEach(p => say(p, null));
+  if (r.line < beat.lines.length){
+    const [i, line] = beat.lines[r.line++];
+    say(r.people[i], line);
+    panel.set({ tag:'第 1 件事｜旁觀', title:beat.cue, body:`${r.people[i].userData.name}「${line}」` });
+    return;
   }
+  if (r.replay){
+    r.phase = 'ready';
+    showPanel({ tag:'第 1 件事｜旁觀', title:'記住你選的時刻', body:'等一下，輪到你自己遇到一件事。',
+      buttons:[{ label:'換我上場', onClick: () => playScenario(state.practice) }] });
+  } else if (r.step < OBSERVER_STEPS.length - 1){
+    observerBeat(r, r.step + 1);
+  } else {
+    r.phase = 'reflect';
+    const [helper, classmate] = r.people.slice(2);
+    for (const person of [helper, classmate]) faceTo(person, 0.2, 3.7);
+    r.spots = [
+      makeHotspot(helper, WITNESSES[0], helper.userData.top + 0.27, 0),
+      makeHotspot(classmate, WITNESSES[1], classmate.userData.top + 0.27, 0)
+    ];
+    world.interactive.push(...r.spots);
+    showObserverReflection(r);
+  }
+}
+function showObserverReflection(r){
+  showPanel({ tag:'第 1 件事｜旁觀', title:'旁邊的同學怎麼了？',
+    body:r.found.length ? r.found.join('\n') : '一個人縮回手，另一個人往後退。看看他們頭上的「？」。',
+    buttons:[{ label:'我想選一個停下來的時刻', onClick: () => {
+      r.phase = 'selectMoment';
+      showPanel({ title:'如果我是小宇，我想在……',
+        buttons:OBSERVER_STEPS.map((step, i) => ({
+          label:step.cue,
+          onClick: () => {
+            r.spots.forEach(spot => { spot.visible = false; spot.userData.kind = null; });
+            observerBeat(r, i, true);
+          }
+        })) });
+    } }] }, -0.5);
 }
 
-/* ======================== 結算 ======================== */
-function finalOf(l){ return l.r.attempts[l.r.attempts.length - 1]; }
-function scores(){
-  let calm = 0, clear = 0, rel = 0;
-  state.log.forEach(l => { const a = finalOf(l); calm += TYPES[a.type].calm + (a.vol === 'loud' ? -2 : 0); clear += TYPES[a.type].clear; rel += a.rel; });
-  const m = v => THREE.MathUtils.clamp(Math.round(50 + v*4), 0, 100);
-  return { calm: m(calm), clear: m(clear), rel: m(rel) };
+/* ======================== 第二件事：親身練習 ======================== */
+const PRACTICE_TAG = '第 2 件事｜換我上場';
+const SUPPORT = { classroom:'老師', corridor:'值勤老師', playground:'值勤老師', anqin:'陳老師' };
+const REPAIR = '「我剛剛口氣很衝。等我一下，我想把話說清楚。」';
+const LEAVE = '先拉開距離，走到旁邊';
+function setupScenario(w, r){
+  const s = w.spawn;
+  const front = V(-Math.sin(s.rot), 0, -Math.cos(s.rot));
+  const left = front.clone().applyAxisAngle(UP, Math.PI/2);
+  const opp = addPerson(w, r.npc, s.x + front.x*2.3 + left.x*0.75, s.z + front.z*2.3 + left.z*0.75, s.x, s.z);
+  r.current = { pauses:0, first:null, follow:null, result:'' };
+  Object.assign(r, { mode:'practice', opp, adult:null, phase:'opening', pressureStart:0, pressured:false });
+  r.spots = [
+    makeHotspot(opp, r.face, opp.userData.top + 0.28),
+    makeHotspot(opp, r.clue, opp.userData.top*0.68, -0.32)
+  ];
+  w.interactive.push(...r.spots);
+  w.onEnter = () => {
+    cur = r;
+    r.pressureStart = elapsed;
+    say(opp, r.opening);
+    showPractice(r);
+  };
+}
+function pauseButton(r, resume){ return { label:'先停一下', onClick: () => pausePractice(r, resume) }; }
+function pausePractice(r, resume){
+  const pressedAt = elapsed;
+  r.current.pauses++;
+  r.phase = 'pause';
+  speakCb = null;
+  mic.speaking = false;
+  const i = tweens.findIndex(tw => tw.obj === r.opp);
+  if (i !== -1) tweens.splice(i, 1);
+  const start = performance.now();
+  showPanel({ title:'先停一下', body:'注意一下，手有沒有握緊？可以跟著圈圈慢慢吐一口氣。',
+    breath:{ start, ms:BREATH_MS },
+    buttons:[{ label:'準備好了，繼續', onClick: () => {
+      r.pressureStart += elapsed - pressedAt;
+      resume();
+    } }] });
+}
+function showPractice(r){
+  r.phase = 'opening';
+  showPanel({ tag:PRACTICE_TAG + '｜' + PLACE[r.sc.place], title:r.sc.title, body:r.event,
+    buttons:[pauseButton(r, () => showPractice(r)), { label:'我要回應', onClick: () => showChoices(r) }] }, 0.3);
+}
+function helpButton(r, back){ return { label:`找${SUPPORT[r.sc.place]}幫忙`, onClick: () => seekHelp(r, back) }; }
+function showChoices(r){
+  r.phase = 'choose';
+  const constructive = r.opts.filter(o => SPEAK.has(o[0]));
+  const impulsive = r.opts.find(o => o[0] === 'insult');
+  showPanel({ title:'你想怎麼回應？', buttons:[
+    pauseButton(r, () => showChoices(r)),
+    { label:'選一句話說', onClick: () => showWords(r, constructive, impulsive) },
+    { label:LEAVE, onClick: () => stepAway(r) },
+    helpButton(r, () => showChoices(r))
+  ] }, 0.3);
+}
+function showWords(r, constructive, impulsive){
+  r.phase = 'choose';
+  const buttons = constructive.map(option => ({ label:option[1], onClick: () => {
+    speakPractice(r, option[1], vol => firstReply(r, option, vol), () => showWords(r, constructive, impulsive));
+  } }));
+  if (impulsive) buttons.push({ label:impulsive[1], onClick: () => firstReply(r, impulsive, null) });
+  buttons.push(pauseButton(r, () => showWords(r, constructive, impulsive)));
+  buttons.push({ label:'回到回應選單', onClick: () => showChoices(r) });
+  showPanel({ title:'你會說哪一句？', buttons }, 0.3);
+}
+function speakPractice(r, line, done, back, msg){
+  r.phase = 'speak';
+  const buttons = [
+    pauseButton(r, () => speakPractice(r, line, done, back)),
+    mic.ok ? { label:'換個做法', onClick: () => { speakCb = null; back(); } } : { label:'我說完了', onClick: () => done(null) }
+  ];
+  showPanel({ title:'把這句話說出來', big:quoteOf(line) || line, body:msg,
+    meter:true, buttons }, 0.3);
+  if (!mic.ok) return;
+  speakCb = res => {
+    if (res.sec < 0.4) return speakPractice(r, line, done, back, '按住久一點，再說一次。');
+    speakCb = null;
+    done(res.avg > mic.base*LOUD_X ? 'loud' : 'ok');
+  };
+}
+function firstReply(r, option, vol){
+  const [type, label, accident, intentional] = option;
+  r.current.first = { type, label, vol };
+  const reacted = type === 'insult' || vol === 'loud' || r.persists;
+  const response = vol === 'loud' ? `${r.npc.name}往後退了一點：「你講得好大聲，我嚇了一跳。」`
+    : (type !== 'insult' && r.persists) ? `${r.npc.name}回了一句：「我又沒怎樣。」事情還沒處理好。`
+    : r.intent === 'acc' ? accident : intentional;
+  if (vol === 'loud') retreatPerson(r.opp, 0.38);
+  say(r.opp, quoteOf(response) || '……');
+  if (reacted) showFollowup(r, response);
+  else conclude(r, response);
+}
+function showFollowup(r, response){
+  r.phase = 'follow';
+  const first = r.current.first;
+  const repair = first.type === 'insult' || first.vol === 'loud';
+  const boundary = r.opts.find(o => o[0] === 'talk')?.[1] || '「我不喜歡這樣。請你先停一下。」';
+  const line = repair ? REPAIR : boundary;
+  showPanel({ title:'你還可以怎麼做？', body:response,
+    buttons:[
+      pauseButton(r, () => showFollowup(r, response)),
+      { label:repair ? '換個方式再開口' : '再說清楚一次', onClick: () => {
+        speakPractice(r, line, vol => {
+          r.current.follow = { type:repair ? 'repair' : 'boundary', label:line, vol };
+          retreatPerson(r.opp, 0.35);
+          say(r.opp, vol === 'loud' ? '我嚇了一跳。' : '我聽到了。');
+          const result = vol === 'loud' ? '對方被音量嚇了一跳。你可以先離開，或找老師幫忙。'
+            : r.persists ? '對方聽到了，還沒有答應。你可以離開，或找老師一起處理。'
+            : '對方停下來聽。你們可以等冷靜一點，再把事情說清楚。';
+          showAfterSpeaking(r, result);
+        }, () => showFollowup(r, response));
+      } },
+      { label:LEAVE, onClick: () => stepAway(r) },
+      helpButton(r, () => showFollowup(r, response))
+    ] }, 0.3);
+}
+function showAfterSpeaking(r, result){
+  r.phase = 'follow';
+  showPanel({ title:'接下來……', body:result, buttons:[
+    { label:LEAVE, onClick: () => stepAway(r) },
+    helpButton(r, () => showAfterSpeaking(r, result)),
+    { label:'看看這次做了什麼', onClick: () => finishPractice(r, result) }
+  ] });
+}
+function retreatPerson(person, distance){
+  const cp = camera.getWorldPosition(V()).setY(0);
+  const direction = person.position.clone().sub(cp).setY(0).normalize();
+  const to = person.position.clone().addScaledVector(direction, distance);
+  const [minX, maxX, minZ, maxZ] = world.bounds;
+  to.x = THREE.MathUtils.clamp(to.x, minX, maxX);
+  to.z = THREE.MathUtils.clamp(to.z, minZ, maxZ);
+  tween(person, to, 0.4);
+}
+function safeSpot(){
+  const s = world.spawn;
+  const [minX, maxX, minZ, maxZ] = world.bounds;
+  return V(THREE.MathUtils.clamp(s.x + 1.25, minX, maxX), 0,
+    THREE.MathUtils.clamp(s.z + 0.6, minZ, maxZ));
+}
+function stepAway(r){
+  r.current.left = true;
+  teleport(safeSpot());
+  say(r.opp, null);
+  r.phase = 'away';
+  showPanel({ title:'你先拉開了距離', body:'你可以在這裡停一下，也可以請大人一起處理。',
+    buttons:[pauseButton(r, () => stepAway(r)), helpButton(r, () => stepAway(r)),
+      { label:'看看這次做了什麼', onClick: () => finishPractice(r, '你先離開衝突現場，給自己一點空間。') }] });
+}
+function seekHelp(r, back){
+  const name = SUPPORT[r.sc.place];
+  const spot = safeSpot();
+  r.current.left = true;
+  if (!r.adult) r.adult = addPerson(world, { name, shirt:'#2a9d8f', h:1.6 }, spot.x, spot.z - 1.5, spot.x, spot.z);
+  teleport(spot);
+  say(r.opp, null);
+  say(r.adult, '發生什麼事了？');
+  const line = '「剛剛有件事讓我很不舒服，可以請你幫我一起處理嗎？」';
+  speakPractice(r, line, vol => {
+    r.current.help = { label:line, vol };
+    say(r.adult, '好，我先聽你說。');
+    conclude(r, `${name}停下來聽你說，陪你一起處理剛剛發生的事。`);
+  }, back);
+}
+function conclude(r, result){
+  r.phase = 'done';
+  showPanel({ title:'後來……', body:result, buttons:[{ label:'看看這次做了什麼', onClick: () => finishPractice(r, result) }] }, 0.3);
+}
+function finishPractice(r, result){
+  r.current.result = result;
+  r.attempts.push(r.current);
+  state.finished = true;
+  go('hub');
+}
+function escalate(r){
+  if (r.intent !== 'int' || r.pressured || !['opening','choose'].includes(r.phase) || elapsed - r.pressureStart < ESC_SEC) return;
+  r.pressured = true;
+  say(r.opp, '你要說什麼？');
+  const cp = camera.getWorldPosition(V()).setY(0);
+  const direction = cp.sub(r.opp.position).setY(0);
+  if (direction.length() > 1.5) tween(r.opp, r.opp.position.clone().addScaledVector(direction.normalize(), 0.25), 0.45);
 }
 function showResult(){
-  const s = scores();
-  const firsts = state.log.map(l => l.r.attempts[0]);
-  const cnt = {}; firsts.forEach(a => cnt[a.type] = (cnt[a.type]||0) + 1);
-  const top = Object.entries(cnt).sort((a,b) => b[1]-a[1]);
-  const topText = top.filter(t => t[1] === top[0][1]).map(t => TYPES[t[0]].name).join('、');
-  const cleanFirst = firsts.filter(a => a.type !== 'hit' && a.type !== 'insult' && a.vol !== 'loud').length;
-  const rewinds = state.log.reduce((a,l) => a + l.r.attempts.length - 1, 0);
-  const clueN = state.log.reduce((a,l) => a + Object.keys(l.r.found).length, 0);
-  const accs = state.log.filter(l => l.intent === 'acc');
-  const accHarsh = accs.filter(l => ['hit','insult'].includes(l.r.attempts[0].type)).length;
-  const spoken = state.log.flatMap(l => l.r.attempts).filter(a => a.vol === 'ok' || a.vol === 'loud');
-  let lines = `你的第一個反應最常是：${topText}（${top[0][1]} 次）\n第一次就沒動手、沒罵人、沒吼：${cleanFirst}/6 件，倒帶重來 ${rewinds} 次\n找到線索 ${clueN}/12 個。`;
-  if (accs.length) lines += `對方不小心的 ${accs.length} 件裡，你第一次就動手或罵人的有 ${accHarsh} 件。`;
-  if (spoken.length) lines += `\n說出口 ${spoken.length} 次：音量剛好 ${spoken.filter(a => a.vol === 'ok').length} 次，太大聲 ${spoken.filter(a => a.vol === 'loud').length} 次。`;
-  showPanel({ tag:'放學', title:'今天的互動狀態', color:'#E76F51', body: lines,
-    bars:[{ label:'冷靜', value:s.calm, color:'#2A9D8F' }, { label:'說清楚', value:s.clear, color:'#F4A261' }, { label:'關係', value:s.rel, color:'#E76F51' }],
-    note:'三項分數用每件事最後一次的回應計算。\n冷靜：有沒有忍住不動手、不罵人、不吼\n說清楚：有沒有講出感受和想要對方怎麼做\n關係：對方後來對你的態度',
-    buttons:[{ label:'看每一件事', onClick: showReview }] });
-}
-function attemptText(a){ return TYPES[a.type].name + (a.vol === 'loud' ? '（太大聲）' : a.vol === 'ok' ? '（音量剛好）' : ''); }
-function showReview(){
-  const lines = state.log.map((l,i) => {
-    const at = l.r.attempts;
-    let t = `${i+1}. ${l.title}（對方${l.intent === 'acc' ? '不小心' : '故意'}）\n　第一次：${attemptText(at[0])}`;
-    if (at.length > 1) t += `\n　最後：${attemptText(at[at.length-1])}`;
-    return t;
-  }).join('\n');
-  showPanel({ tag:'放學', title:'今天的 6 件事', color:'#E76F51', body: lines,
-    buttons:[{ label:'想一想', onClick: () => showPanel({ tag:'放學', title:'想一想', color:'#E76F51',
-      body:'1. 哪一件事你最想動手？那時候身體有什麼感覺？\n\n2. 對方不小心的那幾次，你是看到哪個線索才知道的？\n\n3. 說出口的時候，你的音量跟你想的一樣嗎？',
-      buttons:[{ label:'回到結果', onClick: showResult }, { label:'再玩一次（換 6 件新的事）', onClick: () => { state.finished = false; startRound(); } }] }) }] });
+  const r = state.practice;
+  const a = r.attempts.at(-1);
+  const lines = [];
+  if (a.pauses) lines.push('你有主動停一下，給自己時間再決定。');
+  if (a.first?.type === 'ask') lines.push('你先問了對方發生什麼事。');
+  if (a.first?.type === 'talk') lines.push('你說出了希望對方怎麼做。');
+  if (a.first?.type === 'insult') lines.push('你一開始用帶刺的話回應。');
+  if (a.first?.vol === 'loud') lines.push('第一次開口的音量比平常大。');
+  if (a.follow?.type === 'repair') lines.push('你換了一個說法，讓對話可以繼續。');
+  if (a.follow?.type === 'boundary') lines.push('對方沒有立刻配合，你又說清楚一次。');
+  if (a.follow?.vol === 'loud') lines.push('再次開口的音量比平常大。');
+  if (a.left) lines.push('你拉開了距離。');
+  if (a.help) lines.push('你開口請大人幫忙。');
+  const carry = a.help?.label || a.follow?.label || (SPEAK.has(a.first?.type) && a.first.label) || '「我先停一下，等一下再說。」';
+  showPanel({ title:'這一次，你做了什麼？', body:lines.join('\n') || a.result,
+    note:`下次可以說 ${quoteOf(carry) ? '「' + quoteOf(carry) + '」' : carry}`,
+    buttons:[
+      { label:'倒帶，重試第 2 件事', onClick: () => playScenario(r) },
+      { label:'開始新一輪', onClick: startRound }
+    ] });
 }
 
 /* ======================== 切換環境 ======================== */
@@ -1248,7 +1464,8 @@ renderer.setAnimationLoop(() => {
   }
   if (mic.ok){ const v = micRms(); mic.level += (v - mic.level)*0.35; if (mic.speaking) mic.frames.push({ r:v, dt }); }
   if (world) animPeople(world.people, t);
-  escalate(cur);
+  if (cur?.mode === 'observer') advanceObserver(cur);
+  else if (cur?.mode === 'practice') escalate(cur);
   panel.tick();
   if (renderer.xr.isPresenting){
     if (needRespawn){ needRespawn = false; respawn(); if (panel.mesh.visible) placePanel(); }
@@ -1267,7 +1484,8 @@ micBtn.addEventListener('click', async () => {
   try { await enableMic(); micBtn.textContent = '✓ 麥克風已開啟'; micBtn.disabled = true; msg.textContent = ''; }
   catch (err){ msg.textContent = '麥克風開不了（' + err.name + '），一樣可以玩，只是不偵測音量。'; }
 });
-const ALLTEXT = JSON.stringify(BANK) + JSON.stringify(TYPES) + JSON.stringify(PLACE) + JSON.stringify(FACE) + JSON.stringify(TAUNT) + '今日功課數學習作國語圈詞第五課四年一班二班三班四班小太陽安親班今日作業學校功課講義張寫完可以玩桌遊分鐘陳老師莒光國小開始前今天會遇到件事每一都有人做了讓你生氣的有時候對方是故意不小心先跟著圈圈深呼吸看身上黃色找出線索想好再回應要講話真說出口直接沒關係重點聽得進去麥克風測試用平常音量句我準備跳過偵測同學樣大聲就沒有清楚按住久一點次共你會怎麼做把這句來對換個完好像到他幹嘛吼愣在那裡知道該不該歉照倒帶試下放學今天結果剛太互動狀態第反應最常沒動手罵重找裡說三項分數後冷靜感受和想關係度哪身體覺時候跟樣嗎回吸口氣慢吐可以錄音中開始電腦空白鍵扳機小聲剛好已開啟●✓?……0123456789（）→：、，。！？／｜・';
+const ALLTEXT = JSON.stringify(BANK) + JSON.stringify(OBSERVER_STEPS) + JSON.stringify(WITNESSES) + JSON.stringify(OPENINGS) +
+  '今天有兩件事旁觀同學鉛筆盒被撞退開幫忙老師先停一下輪到我換上場開始呼吸吐氣回應說話講清楚拉距離音量剛好倒帶重試下一次值勤準備看看這次做了什麼莒光國小0123456789';
 const fontsReady = Promise.race([
   Promise.all([document.fonts.load(`700 40px "Noto Sans TC"`, ALLTEXT), document.fonts.load(`500 40px "Noto Sans TC"`, ALLTEXT)]).catch(()=>{}),
   new Promise(r => setTimeout(r, 4000))
@@ -1302,7 +1520,7 @@ deskBtn.addEventListener('click', async () => {
   camera.position.set(0,1.35,0); pitch = 0;
   await start();
 });
-window.__game = { go, state, get world(){ return world; }, get cur(){ return cur; }, panel, scores, BANK, mic, revealClue, speakStart, speakEnd, get speakCb(){ return speakCb; } };
+window.__game = { go, state, get world(){ return world; }, get cur(){ return cur; }, panel, BANK, mic, revealClue, speakStart, speakEnd, get speakCb(){ return speakCb; } };
 </script>
 </body>
 </html>
