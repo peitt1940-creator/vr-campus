@@ -902,7 +902,9 @@ let cur = null;
 let speakCb = null;
 
 function showWelcome(){
-  showPanel({ buttons:[{ label:'開始', onClick: () => mic.ok && !mic.base ? showCalib() : startRound() }] });
+  showPanel({ title:'怎麼玩？',
+    body:'先看同學怎麼吵起來，再點三位旁觀同學頭上的「？」看看他們在想什麼。\n\n輪到你時，可以先停一下、開口回應、拉開距離或找老師幫忙。',
+    buttons:[{ label:'開始', onClick: () => mic.ok && !mic.base ? showCalib() : startRound() }] });
 }
 function showCalib(msg){
   showPanel({ title:'用平常的音量說一句話', big:'「我準備好了。」',
@@ -953,6 +955,10 @@ function makeHotspot(person, text, y, x=0.32){
 function revealClue(target){
   const r = cur;
   if (!r?.spots.includes(target) || !target.userData.kind) return;
+  if (r.mode === 'observer'){
+    showWitnessThought(r, target);
+    return;
+  }
   const { q, text } = target.userData;
   target.remove(q);
   target.userData.kind = null;
@@ -965,56 +971,71 @@ function revealClue(target){
 const OBSERVER_SPEED = 0.8;
 const OBSERVER_EPISODES = [
   {
-    id:'c1', place:'classroom', stage:[0.2, 1.9], cast:['小宇','阿哲','品妍','小安'],
+    id:'c1', place:'classroom', stage:[0.2, 1.9], cast:['小宇','阿哲','品妍','小安','宇辰'], argumentZ:0.76,
     props:[
-      { size:[0.25,0.095,0.13], color:'#EF476F', from:[0.25,0.83,0], to:[0.33,0.05,0.38] },
+      { size:[0.25,0.095,0.13], color:'#EF476F', from:[0.25,0.79,0.12], edge:[0.29,0.79,0.37], to:[0.33,0.05,0.49] },
       ...[-0.16,0.08,0.25].map((x,i) => ({
         size:[0.15,0.02,0.023], color:['#F4A261','#2A9D8F','#3a86ff'][i],
-        from:[0.25,0.83,0], to:[x,0.015,0.36+i*0.15], scattered:true
+        from:[0.25,0.79,0.12], edge:[0.25,0.79,0.34], to:[x,0.015,0.45+i*0.12], scattered:true
       }))
     ],
     steps:[
-      { cue:'鉛筆盒剛掉下來', lines:[[0,'你故意的喔？'],[1,'啊！我沒看到。']] },
-      { cue:'兩人開始互相指責', lines:[[0,'你每次都這樣！'],[1,'你兇什麼啦！']] },
-      { cue:'兩人越站越近', lines:[[0,'你還說！'],[1,'你想怎樣？'],[3,'我去找老師。']] }
+      [[0,'你故意的喔？'],[1,'啊！我沒看到。']],
+      [[0,'你每次都這樣！'],[1,'你兇什麼啦！']],
+      [[0,'你還說！'],[1,'你想怎樣？'],[3,'我去找老師。']]
     ],
-    witnesses:['我本來想幫忙撿，後來有點怕被罵。','他們越靠越近，我就想離遠一點。']
+    witnesses:[
+      '我本來想幫忙撿，可是小宇一吼，我怕他也會兇我。',
+      '阿哲也跟著吼，兩個人還越站越近。我想離遠一點。',
+      '小宇還沒聽阿哲解釋，就說他是故意的。下次小宇生氣，我可能會先避開。'
+    ]
   },
   {
-    id:'h2', place:'corridor', stage:[0,2.1], cast:['宇辰','品妍','阿哲','小安'],
+    id:'h2', place:'corridor', stage:[0,2.1], cast:['宇辰','品妍','阿哲','小安','小米'],
     steps:[
-      { cue:'剛聽見綽號', lines:[[1,'火山來了！'],[0,'我不是跟你說過別這樣叫？']] },
-      { cue:'兩人開始提高音量', lines:[[1,'我只是開玩笑啊！'],[0,'哪裡好笑？你閉嘴啦！']] },
-      { cue:'兩人越站越近', lines:[[1,'你幹嘛用吼的？'],[0,'你再叫一次試試看！'],[3,'我去找值勤老師。']] }
+      [[1,'火山來了！'],[0,'我不是跟你說過別這樣叫？']],
+      [[1,'我只是開玩笑啊！'],[0,'哪裡好笑？你閉嘴啦！']],
+      [[1,'你幹嘛用吼的？'],[0,'你再叫一次試試看！'],[3,'我去找值勤老師。']]
     ],
-    witnesses:['我本來要跟他打招呼，聽到吼聲就先退開了。','我聽到他也在嗆人，怕他們會越吵越兇。']
+    witnesses:[
+      '我本來要打招呼。宇辰一吼，我就不敢過去了。',
+      '品妍知道他不喜歡，還叫他綽號。我開始擔心她也會這樣叫我。',
+      '宇辰有理由生氣。可是他一嗆回去，我就有點怕再跟他說話。'
+    ]
   },
   {
-    id:'p3', place:'playground', stage:[0,1.5], cast:['小宇','阿凱','宇辰','小米'],
+    id:'p3', place:'playground', stage:[0,1.5], cast:['小宇','阿凱','宇辰','小米','小安'],
     props:[{ size:[0.25,0.035,0.035], color:'#FFBE0B', from:[0.38,0.48,0.08], to:[0.22,0.03,0.34] }],
     steps:[
-      { cue:'剛被怪跑太慢', lines:[[1,'接力輸了，都是你跑太慢！'],[0,'你剛剛交棒也沒交好啊！']] },
-      { cue:'兩人開始互相指責', lines:[[1,'還不是因為你沒接好！'],[0,'你每次都只會怪別人！']] },
-      { cue:'兩人越站越近', lines:[[1,'那你下次別跑啊！'],[0,'不跑就不跑！'],[3,'我去請老師過來。']] }
+      [[1,'接力輸了，都是你跑太慢！'],[0,'你剛剛交棒也沒交好啊！']],
+      [[1,'還不是因為你沒接好！'],[0,'你每次都只會怪別人！']],
+      [[1,'那你下次別跑啊！'],[0,'不跑就不跑！'],[3,'我去請老師過來。']]
     ],
-    witnesses:['我本來想一起練交棒，看到他們吵就不敢靠近。','本來大家只是在想怎麼跑快一點，後來隊上都安靜了。']
+    witnesses:[
+      '我本來想一起練交棒，看到他們互相指責，就沒敢開口。',
+      '阿凱一輸就把錯推給小宇。我會擔心下次輪到我被罵。',
+      '小宇回話越來越大聲，我也不太想跟他同組練習了。'
+    ]
   },
   {
-    id:'a4', place:'anqin', stage:[0,1.2], cast:['阿翔','小珊','小米','小宇'], table:true,
+    id:'a4', place:'anqin', stage:[0,1.2], cast:['阿翔','小珊','小米','小宇','阿哲'], table:true, argumentZ:0.76, witnessZ:-1.75,
     props:[
       { size:[0.19,0.02,0.12], color:'#118AB2', from:[0,0.77,0], to:[0.03,0.77,0.04] },
-      { size:[0.19,0.02,0.12], color:'#FFD166', from:[0.16,0.77,0.1], to:[0.28,0.02,0.54], delay:true }
+      { size:[0.19,0.02,0.12], color:'#FFD166', from:[0.16,0.77,0.1], edge:[0.25,0.77,0.42], to:[0.28,0.02,0.60], delay:true }
     ],
     steps:[
-      { cue:'剛輸了被笑', lines:[[1,'你又輸了，也太弱了吧！'],[0,'你笑什麼？']] },
-      { cue:'回嘴後卡片掉了', lines:[[0,'你才爛！我不玩了！'],[1,'你幹嘛把牌掃到地上？']] },
-      { cue:'兩人越站越近', lines:[[0,'還不是因為你一直笑！'],[1,'那你也不能這樣啊！'],[3,'我去叫陳老師。']] }
+      [[1,'你又輸了，也太弱了吧！'],[0,'你笑什麼？']],
+      [[0,'你才爛！我不玩了！'],[1,'你幹嘛把牌掃到地上？']],
+      [[0,'還不是因為你一直笑！'],[1,'那你也不能這樣啊！'],[3,'我去叫陳老師。']]
     ],
-    witnesses:['我怕他又把桌上的東西推下去，就先退了一步。','我本來還想玩下一局，看到兩個人都吼起來，就不想玩了。']
+    witnesses:[
+      '阿翔把牌掃下去，我嚇了一跳。下次我可能會先找別人玩。',
+      '小珊笑人家太弱，我也會怕輸了就被她笑。',
+      '本來大家還想再玩一局。兩個人都吼起來，我就不想玩了。'
+    ]
   }
 ];
-const OBSERVER_SHIRTS = ['#F4A261','#3a86ff','#ff70a6','#8ac926'];
-const OBSERVER_MARKS = [[-0.55,0.02],[0.93,-0.3],[-1.05,0.5],[1.07,0.51]];
+const OBSERVER_SHIRTS = ['#F4A261','#3a86ff','#ff70a6','#8ac926','#9b5de5'];
 
 function pickObserver(){
   if (!state.observerPool.length){
@@ -1029,9 +1050,12 @@ function showObserverPanel(c){ showPanel({ ...c, low:true }); }
 function setupObserver(w, episode){
   const [x,z] = episode.stage;
   w.spawn = { x, z:z+2.63, rot:0 };
+  // Keep both speakers on the same side of the furniture, with room to step closer.
+  const lane = episode.argumentZ ?? 0.12;
+  const marks = [[-0.86,lane],[0.99,lane],[-1.37,0.53],[1.45,0.55],[0.04,episode.witnessZ ?? -0.85]];
   const people = episode.cast.map((name,i) => {
-    const [px,pz] = OBSERVER_MARKS[i];
-    return addPerson(w, { name, shirt:OBSERVER_SHIRTS[i] }, x+px, z+pz, x+(i===0 ? 0.68 : -0.3), z+0.02);
+    const [px,pz] = marks[i];
+    return addPerson(w, { name, shirt:OBSERVER_SHIRTS[i] }, x+px, z+pz, x+(i===0 ? 0.7 : -0.45), z+lane);
   });
   if (episode.table){
     box(w.group, 0.82,0.055,0.63, '#E9C46A', x,0.725,z);
@@ -1044,98 +1068,91 @@ function setupObserver(w, episode){
     mesh.visible = !scattered;
     return mesh;
   });
-  const r = { mode:'observer', episode, people, props, spots:[], phase:'waiting', step:-1, began:0 };
+  const r = { mode:'observer', episode, people, props, spots:[], viewed:new Set(), activeThought:null, phase:'waiting', step:-1, began:0 };
   w.onEnter = () => { cur = r; r.began = elapsed; };
 }
-function observerMotion(r, step, animate){
+function observerMotion(r, step){
   const { people, episode, props } = r;
   const [x,z] = episode.stage;
-  const move = (mesh, dx, y, dz, seconds) => {
-    const target = V(x+dx,y,z+dz);
-    if (animate) tween(mesh, target, seconds/OBSERVER_SPEED);
-    else mesh.position.copy(target);
-  };
+  const lane = episode.argumentZ ?? 0.12;
+  const move = (mesh, dx, y, dz, seconds, done) =>
+    tween(mesh, V(x+dx,y,z+dz), seconds/OBSERVER_SPEED, done);
   if (step === 0){
-    move(people[1], 0.69,0,0.12,0.38);
+    move(people[1], 0.79,0,lane,0.38);
     people[2].userData.armR.rotation.x = -0.85;
   } else if (step === 1){
-    move(people[2], -1.25,0,0.77,0.48);
+    move(people[2], -1.44,0,0.84,0.48);
     people[2].userData.armR.rotation.x = 0;
     people[0].userData.armR.rotation.x = -1.05;
     people[1].userData.armR.rotation.x = -0.8;
   } else {
-    move(people[0], -0.31,0,0.06,0.48);
-    move(people[1], 0.38,0,0.13,0.48);
-    move(people[3], 1.48,0,0.96,0.66);
+    move(people[0], -0.47,0,lane,0.48);
+    move(people[1], 0.47,0,lane,0.48);
+    move(people[3], 1.52,0,0.86,0.66);
   }
   props.forEach((mesh,i) => {
     const prop = episode.props[i];
     if (step !== Number(Boolean(prop.delay))) return;
     mesh.visible = true;
-    move(mesh, ...prop.to, 0.44);
+    if (prop.edge) move(mesh, ...prop.edge, 0.20, () => move(mesh, ...prop.to, 0.27));
+    else move(mesh, ...prop.to, 0.44);
   });
 }
-function observerBeat(r, step, replay=false){
+function observerBeat(r, step){
   r.phase = 'watch';
   r.step = step;
-  r.replay = replay;
   r.beatStarted = elapsed;
   r.line = 0;
-  hidePanel();
-  if (replay){
-    const [x,z] = r.episode.stage;
-    r.people.forEach((person,i) => {
-      const [px,pz] = OBSERVER_MARKS[i];
-      person.position.set(x+px,0,z+pz);
-      faceTo(person, x+(i===0 ? 0.68 : -0.3), z+0.02);
-      person.userData.armR.rotation.x = 0;
-    });
-    r.props.forEach((mesh,i) => {
-      const { from, scattered } = r.episode.props[i];
-      mesh.position.set(x+from[0],from[1],z+from[2]);
-      mesh.visible = !scattered;
-    });
-    for (let i=0;i<step;i++) observerMotion(r,i,false);
-  }
-  observerMotion(r,step,true);
+  observerMotion(r, step);
 }
 function advanceObserver(r){
   if (r.phase === 'waiting' && elapsed-r.began >= 0.72/OBSERVER_SPEED) observerBeat(r,0);
   if (r.phase !== 'watch') return;
-  const { steps, witnesses, stage } = r.episode;
-  const beat = steps[r.step];
+  const { steps, witnesses } = r.episode;
+  const lines = steps[r.step];
   if ((elapsed-r.beatStarted)*OBSERVER_SPEED < 0.45+r.line*2.15) return;
   if (r.speaker) say(r.speaker, null);
   r.speaker = null;
-  if (r.line < beat.lines.length){
-    const [i,line] = beat.lines[r.line++];
+  if (r.line < lines.length){
+    const [i,line] = lines[r.line++];
     r.speaker = r.people[i];
     say(r.speaker, wrapN(line, 12), '#FFF8EC', 0.24);
     return;
   }
-  if (r.replay){
-    r.phase = 'ready';
-    showObserverPanel({ buttons:[{ label:'換我上場', onClick: () => playScenario(state.practice) }] });
-  } else if (r.step < steps.length-1){
+  if (r.step < steps.length-1){
     observerBeat(r,r.step+1);
+    return;
+  }
+  r.phase = 'reflect';
+  const { x,z } = world.spawn;
+  r.spots = r.people.slice(2).map((person,i) => {
+    faceTo(person,x,z);
+    return makeHotspot(person,witnesses[i],person.userData.top+0.28,0);
+  });
+  world.interactive.push(...r.spots);
+  showObserverReflection(r);
+}
+function showObserverReflection(r){
+  const visited = r.viewed.size;
+  const total = r.spots.length;
+  if (visited === total){
+    showObserverPanel({ buttons:[{ label:'換我上場', onClick: () => playScenario(state.practice) }] });
   } else {
-    r.phase = 'reflect';
-    const [x,z] = stage;
-    r.spots = r.people.slice(2).map((person,i) => {
-      faceTo(person,x,z+2.63);
-      return makeHotspot(person,witnesses[i],person.userData.top+0.28,0);
-    });
-    world.interactive.push(...r.spots);
-    showObserverPanel({ buttons:[{ label:'選一個想停下來的時刻', onClick: () => {
-      r.phase = 'selectMoment';
-      showObserverPanel({ buttons:steps.map((step,i) => ({
-        label:step.cue,
-        onClick: () => {
-          r.spots.forEach(spot => { spot.visible = false; spot.userData.kind = null; });
-          observerBeat(r,i,true);
-        }
-      })) });
-    } }] });
+    showObserverPanel({ body:`看看其他同學頭上的「？」（${visited}／${total}）` });
+  }
+}
+function showWitnessThought(r, target){
+  if (r.activeThought === target) return;
+  if (r.activeThought){
+    say(r.activeThought.parent, null);
+    r.activeThought.userData.q.visible = true;
+  }
+  r.activeThought = target;
+  target.userData.q.visible = false;
+  say(target.parent, wrapN(target.userData.text, 12), '#FFF0C2', 0.19);
+  if (!r.viewed.has(target)){
+    r.viewed.add(target);
+    showObserverReflection(r);
   }
 }
 
@@ -1145,10 +1162,13 @@ const SUPPORT = { classroom:'老師', corridor:'值勤老師', playground:'值�
 const REPAIR = '「我剛剛口氣很衝。等我一下，我想把話說清楚。」';
 const LEAVE = '先拉開距離，走到旁邊';
 function setupScenario(w, r){
+  const afterSchool = r.sc.place === 'anqin';
+  if (afterSchool) w.spawn.z = 2.85;
   const s = w.spawn;
+  const distance = afterSchool ? 1.65 : 2.3;
   const front = V(-Math.sin(s.rot), 0, -Math.cos(s.rot));
   const left = front.clone().applyAxisAngle(UP, Math.PI/2);
-  const opp = addPerson(w, r.npc, s.x + front.x*2.3 + left.x*0.75, s.z + front.z*2.3 + left.z*0.75, s.x, s.z);
+  const opp = addPerson(w, r.npc, s.x + front.x*distance + left.x*0.75, s.z + front.z*distance + left.z*0.75, s.x, s.z);
   r.current = { pauses:0, first:null, follow:null, result:'' };
   Object.assign(r, { mode:'practice', opp, adult:null, phase:'opening', pressureStart:0, pressured:false });
   r.spots = [
@@ -1417,7 +1437,7 @@ function act(h){
 const gazeRay = new THREE.Raycaster();
 function updateGaze(dt, extra){
   if (!cur || !cur.spots) return;
-  const live = cur.spots.filter(s => s.userData.kind === 'clue');
+  const live = cur.spots.filter(s => s.userData.kind === 'clue' && !cur.viewed?.has(s));
   if (!live.length) return;
   const p = camera.getWorldPosition(V());
   const d = new THREE.Vector3(0,0,-1).applyQuaternion(camera.getWorldQuaternion(new THREE.Quaternion()));
