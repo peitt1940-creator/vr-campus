@@ -442,12 +442,17 @@ function makePerson({ name=null, shirt='#4a90d9', pants='#34495e', hair='#2b1d14
   g.userData = { body, armL, armR, head, top, phase: Math.random()*6, wave:false, bubble:null, name };
   return g;
 }
-function say(person, text, color='#FFE8A3'){
+function say(person, text, color='#FFE8A3', height=0.13){
   const u = person.userData;
-  if (u.bubble){ person.remove(u.bubble); u.bubble = null; }
+  if (u.bubble){
+    person.remove(u.bubble);
+    u.bubble.material.map.dispose();
+    u.bubble.material.dispose();
+    u.bubble = null;
+  }
   if (!text) return;
-  const b = makeLabel(text, { h:0.13, bg:color, border:'#3A3226' });
-  b.position.y = u.top + (u.name ? 0.33 : 0.18);
+  const b = makeLabel(text, { h:height, bg:color, border:'#3A3226' });
+  b.position.y = u.top + (u.name ? 0.33 : 0.18) + (b.scale.y - 0.13)/2;
   person.add(b); u.bubble = b;
 }
 function animPeople(list, t){
@@ -588,7 +593,7 @@ class Panel {
   set(c){
     this.c = c; this.hover = -1;
     const ctx = this.ctx, W = this.W, pad = c.low ? 40 : 60, inner = W - pad*2;
-    let y = pad;
+    let y = c.low ? 27 : pad;
     const L = { title:[], body:[], note:[], btns:[], clues:[] };
     if (c.tag){ L.tagY = y; y += 70; }
     if (c.title){ ctx.font = `700 60px ${FONT}`; L.title = wrap(ctx, c.title, inner); L.titleY = y; y += L.title.length*76 + 14; }
@@ -603,15 +608,18 @@ class Panel {
     if (c.bars){ y += 20; L.barsY = y; y += c.bars.length*86; }
     if (c.note){ ctx.font = `500 36px ${FONT}`; L.note = wrap(ctx, c.note, inner); y += 16; L.noteY = y; y += L.note.length*54; }
     if (c.breath || c.meter){ y += 24; L.widgetY = y; y += 150; }
-    y += c.low && !c.buttons?.length ? 0 : 30;
+    y += c.low ? 9 : 30;
+    const buttonLineHeight = c.low ? 48 : 54;
+    const buttonPadding = c.low ? 17 : 23;
+    const buttonGap = c.low ? 14 : 22;
     ctx.font = `700 40px ${FONT}`;
     (c.buttons||[]).forEach(b => {
       const lines = wrap(ctx, b.label, inner - 64);
-      const h = lines.length*54 + 46;
-      L.btns.push({ x:pad, y, w:inner, h, lines, b });
-      y += h + 22;
+      const h = lines.length*buttonLineHeight + buttonPadding*2;
+      L.btns.push({ x:pad, y, w:inner, h, lines, b, buttonLineHeight, buttonPadding });
+      y += h + buttonGap;
     });
-    y += pad - 22;
+    y += (c.low ? 27 : pad) - buttonGap;
     this.L = L; this.H = Math.max(c.low ? 125 : 240, Math.round(y));
     this.canvas.width = W; this.canvas.height = this.H;
     if (this.tex) this.tex.dispose();
@@ -668,7 +676,7 @@ class Panel {
       ctx.fillStyle = off ? '#ECECEC' : hv ? col : '#EEF6F4'; ctx.fill();
       ctx.lineWidth = 5; ctx.strokeStyle = off ? '#C8C8C8' : col; ctx.stroke();
       ctx.fillStyle = off ? '#A8A8A8' : hv ? '#fff' : '#2f4f4a';
-      r.lines.forEach((l,j) => ctx.fillText(l, r.x+32, r.y+23+j*54));
+      r.lines.forEach((l,j) => ctx.fillText(l, r.x+32, r.y+r.buttonPadding+j*r.buttonLineHeight));
     });
     this.tex.needsUpdate = true;
   }
@@ -728,12 +736,12 @@ function placePanel(){
     const viewScale = Math.tan(THREE.MathUtils.degToRad(camera.fov/2));
     const halfHeight = distance*viewScale;
     const aspect = renderer.xr.isPresenting ? 1 : camera.aspect;
-    const width = Math.min(panel.w, 1.65*halfHeight*aspect, 0.54*halfHeight*panel.W/panel.H);
+    const width = Math.min(panel.w, 1.65*halfHeight*aspect, 0.40*halfHeight*panel.W/panel.H);
     const height = width*panel.H/panel.W;
     panel.mesh.scale.set(width,height,1);
     camera.getWorldPosition(panelViewPosition);
     camera.getWorldQuaternion(panelViewRotation);
-    panelViewOffset.set(0, -0.89*halfHeight + height/2, -distance);
+    panelViewOffset.set(0, -0.44*halfHeight + height/2, -distance);
     panel.mesh.position.copy(panelViewOffset.applyQuaternion(panelViewRotation).add(panelViewPosition));
     panel.mesh.quaternion.copy(panelViewRotation);
     panel.mesh.updateMatrixWorld();
@@ -1097,9 +1105,12 @@ function advanceObserver(r){
   const { steps, witnesses, stage } = r.episode;
   const beat = steps[r.step];
   if ((elapsed-r.beatStarted)*OBSERVER_SPEED < 0.45+r.line*2.15) return;
+  if (r.speaker) say(r.speaker, null);
+  r.speaker = null;
   if (r.line < beat.lines.length){
     const [i,line] = beat.lines[r.line++];
-    showObserverPanel({ body:`${r.people[i].userData.name}：「${line}」` });
+    r.speaker = r.people[i];
+    say(r.speaker, wrapN(line, 12), '#FFF8EC', 0.24);
     return;
   }
   if (r.replay){
